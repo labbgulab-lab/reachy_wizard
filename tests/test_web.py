@@ -1,5 +1,3 @@
-import json
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -7,6 +5,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from reachy_wizard import web
 from reachy_wizard.gestures import Catalog
+from reachy_wizard.main import ReachyWizard
 from reachy_wizard.services import Services
 from tests.test_director import OFFLINE, Rig
 from tests.test_gestures import FakeLibrary
@@ -19,16 +18,13 @@ class WebRig(Rig):
         self.performer.now = lambda: None
         self.performer.on_change = lambda cb: None
         self.picker.answer = ["emotion:cheerful1"]
-        catalog = Catalog(FakeLibrary({"cheerful1": "Happy."}), FakeLibrary({"nod": "Nod."}))
+        self.catalog = Catalog(FakeLibrary({"cheerful1": "Happy."}), FakeLibrary({"nod": "Nod."}))
         self.app = FastAPI()
-        web.add_routes(self.app, self.d, self.store, catalog, self.performer,
+        web.add_routes(self.app, self.d, self.store, self.catalog, self.performer,
                        services or (lambda: self.services))
 
-    def client(self, pin="1234"):
-        c = TestClient(self.app)
-        if pin:
-            assert c.post("/api/pin", json={"pin": pin}).status_code == 200
-        return c
+    def client(self):
+        return TestClient(self.app)
 
 
 @pytest.fixture
@@ -38,77 +34,35 @@ def rig(tmp_path):
     r.d.close()
 
 
-def test_every_route_needs_the_pin(rig):
-    rig.client()
-    stranger = rig.client(pin=None)
-    checked = 0
-    for path, methods in rig.app.openapi()["paths"].items():
-        if path in ("/api/session", "/api/pin"):
-            continue
-        for method in methods:
-            r = stranger.request(method, path.replace("{", "").replace("}", ""), json={})
-            assert r.status_code == 401, (method, path, r.status_code)
-            checked += 1
-    assert checked >= 15
+def test_a_new_device_can_use_the_app_straight_away(rig):
+    c = rig.client()
+    assert c.get("/api/state").status_code == 200
+    assert c.post("/api/say", json={"text": "שלום"}).status_code == 200
+    with c.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["sections"]
+
+
+def test_other_websites_can_not_control_reachy(rig):
+    """The SDK's own guard does this. There is no sign-in, so the app relies on it."""
+    app = ReachyWizard().settings_app
+    web.add_routes(app, rig.d, rig.store, rig.catalog, rig.performer, lambda: rig.services)
+    c = TestClient(app, base_url="http://192.168.0.10:8042")
+    say = {"json": {"text": "שלום"}}
+    assert c.post("/api/say", headers={"Origin": "http://192.168.0.10:8042"}, **say).status_code == 200
+    assert c.post("/api/say", headers={"Origin": "https://evil.example"}, **say).status_code == 403
+    assert c.post("/api/say", headers={"Host": "evil.example"}, **say).status_code == 400
+    assert len(rig.performer.played) == 1
     with pytest.raises(WebSocketDisconnect):
-        with stranger.websocket_connect("/ws") as ws:
+        with c.websocket_connect("/ws", headers={"Origin": "https://evil.example"}) as ws:
             ws.receive_json()
 
 
-def test_the_first_person_chooses_the_pin(rig):
-    c = rig.client(pin=None)
-    assert c.get("/api/session").json() == {"pin_set": False, "signed_in": False}
-    assert c.post("/api/pin", json={"pin": "2580"}).status_code == 200
-    assert c.get("/api/session").json() == {"pin_set": True, "signed_in": True}
-    other = rig.client(pin=None)
-    assert other.post("/api/pin", json={"pin": "1111"}).status_code == 401
-    assert other.post("/api/pin", json={"pin": "2580"}).status_code == 200
-
-
-@pytest.mark.parametrize("pin", ["123", "123456789", "abcd", "", "١٢٣٤"])
-def test_a_pin_is_four_to_eight_digits(rig, pin):
-    assert rig.client(pin=None).post("/api/pin", json={"pin": pin}).status_code == 400
-    assert rig.client(pin=None).get("/api/session").json()["pin_set"] is False
-
-
-def test_five_wrong_pins_lock_for_thirty_seconds(rig, monkeypatch):
-    now = [1000.0]
-    monkeypatch.setattr(web, "clock", lambda: now[0])
-    rig.client()
-    c = rig.client(pin=None)
-    for _ in range(5):
-        assert c.post("/api/pin", json={"pin": "0000"}).status_code == 401
-    assert c.post("/api/pin", json={"pin": "1234"}).status_code == 429
-    now[0] += 31
-    assert c.post("/api/pin", json={"pin": "1234"}).status_code == 200
-
-
-def test_staying_signed_in_after_a_restart(tmp_path):
-    a = WebRig(tmp_path)
-    cookies = dict(a.client().cookies)
-    b = WebRig(tmp_path)
-    c = TestClient(b.app, cookies=cookies)
-    assert c.get("/api/state").status_code == 200
-    a.d.close()
-    b.d.close()
-
-
-def test_the_cookie_is_hidden_from_scripts_and_other_sites(rig):
-    r = TestClient(rig.app).post("/api/pin", json={"pin": "1234"})
-    cookie = r.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie
-
-
-def test_state_has_the_sentences_and_no_secrets(rig):
+def test_state_has_the_sentences(rig):
     c = rig.client()
     c.post("/api/sentences", json={"section_id": rig.section, "text": "שלום"})
     state = c.get("/api/state").json()
     assert state["sections"][0]["sentences"][0]["text"] == "שלום"
     assert state["services"] == [{"id": "gemini", "label": "Gemini"}]
-    saved = rig.store.settings()
-    dump = json.dumps(state)
-    assert saved["pin"]["hash"] not in dump and saved["secret"] not in dump
-    assert "pin" not in state["settings"]
 
 
 def test_say_play_stop_and_preview(rig):

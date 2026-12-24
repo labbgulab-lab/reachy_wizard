@@ -1,13 +1,11 @@
-"""The web API behind the phone and computer screens."""
+"""The web API behind the phone and computer screens.
+
+There is no sign-in: anyone on the same Wi-Fi can use it. The SDK's web server refuses
+requests that come from other websites.
+"""
 
 import asyncio
-import hashlib
-import hmac
 import logging
-import re
-import secrets
-import threading
-import time
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
@@ -25,12 +23,8 @@ from .voices import Voice, VoiceError
 
 log = logging.getLogger("reachy_wizard.web")
 
-COOKIE = "reachy_wizard"
-TRIES, LOCK_SECONDS = 5, 30
-OPEN = {"/api/session", "/api/pin"}
-QUIET = {"/api/session", "/api/pin", "/api/prepare"}
+QUIET = {"/api/prepare"}
 VOICE_TEST = "שלום! זה הקול שלי."
-clock = time.monotonic
 
 
 class VoiceIn(BaseModel):
@@ -39,10 +33,6 @@ class VoiceIn(BaseModel):
 
     def choice(self) -> VoiceChoice:
         return VoiceChoice(self.provider, self.voice)
-
-
-class PinIn(BaseModel):
-    pin: str
 
 
 class SpeechIn(BaseModel):
@@ -79,54 +69,6 @@ class VoiceSetting(BaseModel):
     voice: VoiceIn
 
 
-class Gate:
-    """The PIN, and who has given it."""
-
-    def __init__(self, store: Store):
-        self._store = store
-        self._lock = threading.Lock()
-        self._wrong: dict[str, tuple[int, float]] = {}
-        if "secret" not in store.settings():
-            store.update_settings(secret=secrets.token_hex(32))
-
-    def pin_set(self) -> bool:
-        return "pin" in self._store.settings()
-
-    def token(self) -> str:
-        """Changes whenever the PIN does, so an old cookie stops working."""
-        s = self._store.settings()
-        return hmac.new(s["secret"].encode(), s["pin"]["hash"].encode(), "sha256").hexdigest()
-
-    def signed_in(self, cookies: dict[str, str]) -> bool:
-        return self.pin_set() and hmac.compare_digest(
-            cookies.get(COOKIE, "").encode(), self.token().encode())
-
-    def enter(self, pin: str, who: str) -> tuple[int, str]:
-        """Check the PIN, or choose it if there is none. Returns a status and message."""
-        with self._lock:
-            wrong, since = self._wrong.get(who, (0, 0.0))
-            if wrong >= TRIES:
-                if clock() - since < LOCK_SECONDS:
-                    return 429, "Too many wrong tries. Wait 30 seconds."
-                wrong = 0
-            if not self.pin_set():
-                if not re.fullmatch(r"[0-9]{4,8}", pin):
-                    return 400, "Choose a PIN of 4 to 8 digits."
-                salt = secrets.token_hex(16)
-                self._store.update_settings(pin={"salt": salt, "hash": _scrypt(pin, salt)})
-                return 200, ""
-            saved = self._store.settings()["pin"]
-            if hmac.compare_digest(_scrypt(pin, saved["salt"]), saved["hash"]):
-                self._wrong.pop(who, None)
-                return 200, ""
-            self._wrong[who] = (wrong + 1, clock())
-            return 401, "Wrong PIN."
-
-
-def _scrypt(pin: str, salt: str) -> str:
-    return hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
-
-
 class Hub:
     """Wakes every open screen when something changes."""
 
@@ -155,7 +97,7 @@ def _problem(status: int, message: str, code: str) -> JSONResponse:
 
 def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
                performer: Any, services: Callable[[], dict[str, Voice]]) -> None:
-    gate, hub = Gate(store), Hub()
+    hub = Hub()
     performer.on_change(hub.changed)
     director.on_change(hub.changed)
     gesture_names = catalog.names()
@@ -169,8 +111,6 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
             path = self.path
 
             async def handler(request: Request) -> Response:
-                if path not in OPEN and not gate.signed_in(request.cookies):
-                    return _problem(401, "Enter the PIN.", "PIN")
                 try:
                     response = await inner(request)
                 except StoreError as e:
@@ -214,21 +154,6 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
 
     def choice(voice: VoiceIn | None) -> VoiceChoice | None:
         return voice.choice() if voice else None
-
-    @api.get("/api/session")
-    def session(request: Request) -> dict[str, bool]:
-        return {"pin_set": gate.pin_set(), "signed_in": gate.signed_in(request.cookies)}
-
-    @api.post("/api/pin")
-    def enter_pin(body: PinIn, request: Request) -> JSONResponse:
-        who = request.client.host if request.client else "?"
-        status, message = gate.enter(body.pin, who)
-        if status != 200:
-            return _problem(status, message, "PIN")
-        reply = JSONResponse({"ok": True})
-        reply.set_cookie(COOKIE, gate.token(), max_age=60 * 60 * 24 * 180,
-                         httponly=True, samesite="strict")
-        return reply
 
     @api.get("/api/state")
     def get_state() -> dict[str, Any]:
@@ -325,9 +250,6 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
 
     @api.websocket("/ws")
     async def live(ws: WebSocket) -> None:
-        if not gate.signed_in(ws.cookies):
-            await ws.close(1008)
-            return
         await ws.accept()
         screen = hub.join()
         event = screen[1]

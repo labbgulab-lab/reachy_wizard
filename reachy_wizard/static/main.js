@@ -32,7 +32,6 @@ async function call(method, path, body) {
   }
   const data = await reply.json().catch(() => ({}));
   if (reply.ok) return data;
-  if (reply.status === 401 && path !== "/api/pin") start();
   throw new Problem(data.message || "Something went wrong. Try again.", reply.status);
 }
 
@@ -50,45 +49,23 @@ async function attempt(action) {
   }
 }
 
-// Starting, PIN and staying connected
+// Starting and staying connected
 
 async function start() {
-  let session;
-  try {
-    session = await call("GET", "/api/session");
-    if (typeof session.pin_set !== "boolean") throw new Error("not ready");
-  } catch {
-    // The page can load a moment before the rest of the app is ready.
-    setTimeout(start, 1000);
-    return;
+  if (!gestures.length) {
+    try {
+      gestures = await call("GET", "/api/gestures");
+      if (!Array.isArray(gestures)) throw new Error("not ready");
+    } catch {
+      // The page can load a moment before the rest of the app is ready.
+      gestures = [];
+      setTimeout(start, 1000);
+      return;
+    }
   }
-  $("pin-screen").hidden = session.signed_in;
-  $("app").hidden = $("bar").hidden = !session.signed_in;
-  if (!session.signed_in) {
-    document.querySelectorAll("dialog[open]").forEach((d) => d.close());
-    $("pin-title").textContent = session.pin_set ? "Enter the PIN" : "Choose a PIN";
-    $("pin-help").textContent = session.pin_set
-      ? "Ask whoever set up Reachy if you don't know it."
-      : "4 to 8 digits. Anyone who wants to control Reachy will need it.";
-    $("pin").focus();
-    return;
-  }
-  if (!gestures.length) gestures = (await attempt(() => call("GET", "/api/gestures"))) || [];
+  $("app").hidden = $("bar").hidden = false;
   connect();
 }
-
-$("pin-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  $("pin-error").textContent = "";
-  try {
-    await call("POST", "/api/pin", { pin: $("pin").value });
-    $("pin").value = "";
-    start();
-  } catch (error) {
-    $("pin-error").textContent = error.message;
-    $("pin").select();
-  }
-});
 
 function setStatus(on) {
   $("status").textContent = on ? "Connected" : "Not connected";

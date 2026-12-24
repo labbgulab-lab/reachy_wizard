@@ -143,10 +143,6 @@ dialog label { font-size: .875rem; color: var(--soft); margin-top: .25rem; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
 .dialog-actions .danger:first-child { margin-inline-end: auto; }
 
-.pin-screen { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
-.pin-screen form { width: min(20rem, 100%); display: grid; gap: .75rem; }
-#pin { font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
-
 @media (min-width: 900px) {
   .wide-only { display: block; }
   select.wide-only { width: auto; max-width: 14rem; }

@@ -26,7 +26,6 @@ Run this in PowerShell, with the path of this folder at the end:
 
 Reachy Wizard then appears with your installed apps in the **Applications** tab. Only one app runs
 at a time, so stop the running one first. Start Reachy Wizard and open `http://localhost:8042`.
-The first person to open it chooses the PIN.
 
 To update it, run the same command again. To remove it, run:
 
@@ -50,8 +49,7 @@ py -m venv .venv
 
 On Mac or Linux use `python3 -m venv .venv` and `.venv/bin/python` instead.
 
-Open `http://localhost:8042`. The first person to open it chooses the PIN. Press Ctrl+C in the
-window to stop the app.
+Open `http://localhost:8042`. Press Ctrl+C in the window to stop the app.
 
 ## Add a voice key
 
@@ -126,17 +124,10 @@ Reachy's dashboard. The keys file goes in the home folder of the user that runs 
 
 Number keys work when you are not typing in a box.
 
-## Forgotten PIN
-
-Stop the app, run this on the machine it runs on, and start it again. Your sentences stay, and the
-next person to open the app chooses a new PIN.
-
-```
-python -c "import json,pathlib; p=pathlib.Path.home()/'.reachy_wizard'/'sentences.json'; d=json.loads(p.read_text('utf-8')); d['settings'].pop('pin',None); p.write_text(json.dumps(d,ensure_ascii=False),'utf-8')"
-```
-
 ## Good to know
 
+- There is no password. While the app runs, anyone on the same Wi-Fi who opens its address can
+  control Reachy, change your sentences and use your voice credit.
 - Everything you save is in the `.reachy_wizard` folder. Copy it to back up or move your sentences.
 - While the app runs, your computer may show the microphone as in use. Reachy's software opens the
   speaker and microphone together. This app never reads the microphone.
