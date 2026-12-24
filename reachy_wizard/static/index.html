@@ -57,9 +57,10 @@
       <label for="edit-text">Sentence</label>
       <textarea id="edit-text" dir="auto" rows="3" maxlength="600"></textarea>
       <label for="edit-gesture">Movement</label>
+      <select id="edit-gesture"></select>
       <div class="pair">
-        <select id="edit-gesture"></select>
-        <button type="button" id="edit-preview">Preview</button>
+        <button type="button" id="edit-preview">Preview movement</button>
+        <button type="button" class="stop small-stop">Stop</button>
       </div>
       <p id="edit-second" class="note" hidden></p>
       <label for="edit-voice">Voice</label>
@@ -108,7 +109,10 @@
         <select id="service"></select>
         <label for="voice">Voice</label>
         <select id="voice"></select>
-        <button type="button" id="test-voice">Test in Hebrew</button>
+        <div class="pair">
+          <button type="button" id="test-voice">Test in Hebrew</button>
+          <button type="button" class="stop small-stop">Stop</button>
+        </div>
         <p class="note">Saved sentences that use the default voice are recorded again when you change it.</p>
       </div>
       <p id="settings-error" class="error" aria-live="polite"></p>

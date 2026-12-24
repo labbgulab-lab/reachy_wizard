@@ -285,7 +285,7 @@ function stop() {
 
 $("say").addEventListener("click", say);
 $("save").addEventListener("click", save);
-$("stop").addEventListener("click", stop);
+document.querySelectorAll(".stop").forEach((b) => b.addEventListener("click", stop));
 $("save-to").addEventListener("change", () => { openSection = $("save-to").value; render(); });
 
 $("text").addEventListener("keydown", (event) => {
@@ -319,10 +319,12 @@ document.querySelectorAll("[data-close]").forEach((b) =>
 function confirmDelete(question) {
   const dialog = $("confirm");
   $("confirm-text").textContent = question;
-  dialog.returnValue = "no";
   dialog.showModal();
-  return new Promise((resolve) =>
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true }));
+  // The dialog's own "close" event can arrive late, after the next question was asked.
+  return new Promise((resolve) => {
+    dialog.querySelector("form").onsubmit = (event) => resolve(event.submitter?.value === "yes");
+    dialog.oncancel = () => resolve(false);
+  });
 }
 
 async function submit(buttonId, errorId, busyText, action) {

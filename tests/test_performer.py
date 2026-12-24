@@ -1,13 +1,11 @@
-import json
 import threading
 import time
 import wave
 
-import httpx
 import numpy as np
 import pytest
 
-from reachy_wizard.performer import REST, DaemonSound, Performer, SoundError
+from reachy_wizard.performer import REST, Performer, RobotSound, SoundError
 
 
 def write_wav(path, seconds):
@@ -43,9 +41,6 @@ class FakeSound:
 
     def stop(self):
         self.log.append(("stop", None, time.monotonic()))
-
-    def set_sway(self, on):
-        self.log.append(("sway", on, time.monotonic()))
 
     def events(self):
         return [(k, v) for k, v, _ in self.log]
@@ -85,7 +80,7 @@ def wait_idle(p, timeout=5):
         time.sleep(0.005)
 
 
-def test_speech_plays_with_sway_and_ends_at_rest(tmp_path, robot):
+def test_speech_plays_and_ends_at_rest(tmp_path, robot):
     sound = FakeSound()
     p = make(robot, sound)
     p.perform("שלום", write_wav(tmp_path / "a.wav", 0.2), ["short"])
@@ -93,8 +88,7 @@ def test_speech_plays_with_sway_and_ends_at_rest(tmp_path, robot):
     assert p.now()["text"] == "שלום"
     wait_idle(p)
     assert p.now() is None
-    assert sound.events()[:2] == [("sway", True), ("play", "a.wav")]
-    assert sound.events()[-1] == ("sway", False)
+    assert sound.events() == [("play", "a.wav")]
     assert robot.at_rest()
 
 
@@ -123,7 +117,7 @@ def test_the_newer_sentence_silences_the_older_one_first(tmp_path, robot):
     time.sleep(0.1)
     p.perform("b", write_wav(tmp_path / "b.wav", 0.1), [])
     wait_idle(p)
-    kinds = [e for e in sound.events() if e[0] != "sway"]
+    kinds = sound.events()
     a, b = kinds.index(("play", "a.wav")), kinds.index(("play", "b.wav"))
     assert ("stop", None) in kinds[a:b]
     assert kinds.count(("play", "b.wav")) == 1
@@ -154,7 +148,7 @@ def test_stop_is_quick_and_returns_to_rest(tmp_path, robot):
     assert late == []
 
 
-def test_stop_during_the_upload_still_ends_in_silence(tmp_path, robot):
+def test_stop_while_the_sound_is_starting_still_ends_in_silence(tmp_path, robot):
     sound = FakeSound(play_takes=0.2)
     p = make(robot, sound)
     p.perform("x", write_wav(tmp_path / "a.wav", 3), [])
@@ -231,6 +225,39 @@ def test_a_robot_problem_does_not_end_the_worker(tmp_path):
     assert p.error is None and robot.at_rest()
 
 
+def test_speech_carries_on_through_a_short_loss_of_contact(tmp_path):
+    class Blinking(FakeRobot):
+        started = time.monotonic()
+
+        def set_target(self, **k):
+            if 0.05 < time.monotonic() - self.started < 0.2:
+                raise ConnectionError("lost")
+            super().set_target(**k)
+
+    robot, sound = Blinking(), FakeSound()
+    p = make(robot, sound)
+    robot.started = time.monotonic()
+    p.perform("x", write_wav(tmp_path / "a.wav", 0.4), ["long"])
+    time.sleep(0.25)
+    assert p.now() is not None
+    wait_idle(p)
+    assert p.error is None and robot.at_rest()
+    assert "stop" not in [k for k, _ in sound.events()]
+
+
+def test_an_unexpected_failure_does_not_leave_the_sound_running(tmp_path, robot):
+    class Faulty(FakeMove):
+        def evaluate(self, t):
+            raise ValueError("bad recording")
+
+    sound = FakeSound()
+    p = make(robot, sound)
+    p._catalog = type("C", (), {"get": lambda self, g: Faulty(1)})()
+    p.perform("x", write_wav(tmp_path / "a.wav", 2), ["any"])
+    wait_idle(p, 1)
+    assert p.error and sound.events()[-1][0] == "stop"
+
+
 def test_listeners_hear_about_start_and_finish(tmp_path, robot):
     p = make(robot, FakeSound())
     seen, done = [], threading.Event()
@@ -246,49 +273,72 @@ def test_listeners_hear_about_start_and_finish(tmp_path, robot):
     assert seen[0] == "s1"
 
 
-def daemon(responses):
-    calls = []
+class FakeMediaRobot:
+    """The parts of the SDK's robot that carry sound, writing down what they are asked."""
 
-    def handler(req):
-        calls.append((req.method, req.url.path, req.content))
-        r = responses.get(req.url.path)
-        if isinstance(r, list):
-            r = r.pop(0) if len(r) > 1 else r[0]
-        return httpx.Response(r or 200, json={"status": "ok"})
+    def __init__(self, audio=True, rate=16000):
+        self.log, self.pushed, self.rate = [], [], rate
+        self.media = self
+        self.audio = self if audio else None
 
-    http = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://r:8000")
-    return DaemonSound("http://r:8000", http), calls
+    def get_output_audio_samplerate(self):
+        return self.rate
 
+    def push_audio_sample(self, samples):
+        self.log.append("push")
+        self.pushed.append(samples)
 
-def test_daemon_sound_uploads_once_then_plays_by_name(tmp_path):
-    sound, calls = daemon({})
-    clip = write_wav(tmp_path / "a.wav", 0.1)
-    sound.play(clip)
-    sound.play(clip)
-    paths = [c[1] for c in calls]
-    assert paths == ["/api/media/sounds/upload", "/api/media/play_sound", "/api/media/play_sound"]
-    name = json.loads(calls[-1][2])["file"]
-    assert name.endswith(".wav") and name.encode() in calls[0][2]
+    def __getattr__(self, name):
+        if name in ("enable_wobbling", "disable_wobbling", "start_playing", "stop_playing",
+                    "clear_player"):
+            return lambda: self.log.append(name)
+        raise AttributeError(name)
 
 
-def test_daemon_sound_uploads_again_after_the_robot_forgot_it(tmp_path):
-    sound, calls = daemon({"/api/media/play_sound": [200, 404, 200]})
-    clip = write_wav(tmp_path / "a.wav", 0.1)
-    sound.play(clip)
-    sound.play(clip)
-    assert [c[1] for c in calls].count("/api/media/sounds/upload") == 2
+def write_tone(path, seconds, hz):
+    t = np.arange(int(24000 * seconds)) / 24000
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes((16000 * np.sin(2 * np.pi * hz * t)).astype("<i2").tobytes())
+    return path
 
 
-def test_daemon_sound_problems_are_plain_messages(tmp_path):
-    sound, _ = daemon({"/api/media/sounds/upload": 503})
-    with pytest.raises(SoundError):
-        sound.play(write_wav(tmp_path / "a.wav", 0.1))
+def test_the_speaker_opens_once_with_sway_on_first():
+    # The SDK starts the sway together with the speaker, so it has to exist by then.
+    robot = FakeMediaRobot()
+    RobotSound(robot)
+    assert robot.log == ["enable_wobbling", "start_playing"]
 
 
-def test_daemon_sway_and_stop_never_raise():
-    sound, calls = daemon({"/api/media/stop_sound": 500})
-    sound.set_sway(True)
-    sound.set_sway(False)
+def test_a_clip_is_sent_whole_at_the_speakers_own_rate(tmp_path):
+    robot = FakeMediaRobot(rate=16000)
+    RobotSound(robot).play(write_tone(tmp_path / "a.wav", 1.5, 440))
+    sent = np.concatenate(robot.pushed)
+    assert sent.dtype == np.float32 and sent.shape == (24000,)
+    assert np.argmax(np.abs(np.fft.rfft(sent))) / 1.5 == pytest.approx(440, abs=1)
+    assert np.abs(sent).max() == pytest.approx(16000 / 32768, abs=0.02)
+
+
+def test_sound_too_high_for_the_speaker_is_left_out_not_folded_back(tmp_path):
+    robot = FakeMediaRobot(rate=16000)
+    RobotSound(robot).play(write_tone(tmp_path / "a.wav", 1, 10000))
+    assert np.abs(np.concatenate(robot.pushed)[800:-800]).max() < 0.01
+
+
+def test_stopping_the_sound_empties_the_speaker():
+    robot = FakeMediaRobot()
+    sound = RobotSound(robot)
     sound.stop()
-    assert [c[1] for c in calls] == ["/api/media/wobbling/enable", "/api/media/wobbling/disable",
-                                     "/api/media/stop_sound"]
+    assert robot.log[-1] == "clear_player"
+    sound.close()
+    assert robot.log[-2:] == ["disable_wobbling", "stop_playing"]
+
+
+def test_no_speaker_is_a_plain_message_and_nothing_else_breaks(tmp_path):
+    sound = RobotSound(FakeMediaRobot(audio=False))
+    with pytest.raises(SoundError, match="speaker"):
+        sound.play(write_wav(tmp_path / "a.wav", 0.1))
+    sound.stop()
+    sound.close()

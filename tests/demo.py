@@ -65,9 +65,6 @@ class SilentSound:
     def stop(self):
         pass
 
-    def set_sway(self, on):
-        pass
-
 
 VOICES = {
     "gemini": ToneVoice("gemini", "Gemini", ["Kore", "Aoede", "Puck"]),

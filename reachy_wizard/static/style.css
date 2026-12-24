@@ -139,7 +139,7 @@ dialog form, #voice-fields { display: grid; gap: .5rem; }
 dialog label { font-size: .875rem; color: var(--soft); margin-top: .25rem; }
 .pair { display: flex; gap: .5rem; }
 .pair > * { flex: 1; }
-.pair > select { flex: 3; }
+.pair > .small-stop { flex: 0 0 auto; min-height: 2.75rem; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
 .dialog-actions .danger:first-child { margin-inline-end: auto; }
 

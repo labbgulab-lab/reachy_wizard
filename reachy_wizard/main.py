@@ -9,7 +9,7 @@ from reachy_mini import ReachyMini, ReachyMiniApp
 
 from .director import Director
 from .gestures import Catalog, GesturePicker
-from .performer import REST, DaemonSound, Performer
+from .performer import REST, Performer, RobotSound
 from .services import Services
 from .store import Store
 from .web import add_routes
@@ -36,7 +36,7 @@ class ReachyWizard(ReachyMiniApp):
         reachy_mini.enable_motors()
         reachy_mini.goto_target(REST[0], antennas=REST[1], body_yaw=REST[2], duration=1.0)
 
-        sound = DaemonSound(f"http://{reachy_mini.client.host}:{reachy_mini.client.port}")
+        sound = RobotSound(reachy_mini)
         performer = Performer(reachy_mini, sound, catalog)
         director = Director(store, services, GesturePicker(lambda: services.key("gemini"), catalog),
                             performer)
@@ -47,6 +47,7 @@ class ReachyWizard(ReachyMiniApp):
         finally:
             director.close()
             performer.close()
+            sound.close()
 
 
 if __name__ == "__main__":

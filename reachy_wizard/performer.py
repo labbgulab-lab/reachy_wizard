@@ -1,6 +1,5 @@
 """Plays one sentence at a time: its sound, its gesture, and the way back to rest."""
 
-import hashlib
 import logging
 import threading
 import time
@@ -10,7 +9,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import httpx
 import numpy as np
 from reachy_mini.reachy_mini import INIT_ANTENNAS_JOINT_POSITIONS, INIT_HEAD_POSE
 from reachy_mini.utils.interpolation import linear_pose_interpolation
@@ -19,6 +17,7 @@ log = logging.getLogger("reachy_wizard.performer")
 
 TICK = 0.01
 MAX_SPEED = 1.4
+LOST = "Lost contact with Reachy. Check that it's on, then start this app again."
 # The SDK rests the antennas 10 degrees out, because they shake when upright.
 REST = (INIT_HEAD_POSE, np.array(INIT_ANTENNAS_JOINT_POSITIONS), 0.0)
 
@@ -27,45 +26,41 @@ class SoundError(Exception):
     """The robot's speaker could not play. The message is for the person using the app."""
 
 
-class DaemonSound:
-    """The robot's speaker, reached through the Reachy daemon."""
+class RobotSound:
+    """The robot's speaker, kept open so that speech starts the moment it is asked for.
 
-    def __init__(self, base_url: str, http: httpx.Client | None = None):
-        self._http = http or httpx.Client(base_url=base_url, timeout=httpx.Timeout(15, connect=3))
-        self._sent: set[str] = set()
+    The SDK's play_sound looks for the speaker again every time, which takes seconds on a
+    computer. Pushing into a speaker that is already open takes about a tenth of a second.
+    """
+
+    def __init__(self, robot: Any):
+        self._robot, self._media = robot, robot.media
+        self._lock = threading.Lock()
+        if self._media.audio is not None:
+            # In this order: the SDK starts the sway together with the speaker.
+            robot.enable_wobbling()
+            self._media.start_playing()
 
     def play(self, path: Path) -> None:
-        data = path.read_bytes()
-        name = f"wizard-{hashlib.sha256(data).hexdigest()[:24]}.wav"
-        try:
-            if name in self._sent:
-                reply = self._start(name)
-                if reply.status_code != 404:
-                    reply.raise_for_status()
-                    return
-                # The daemon restarted and lost its temporary files.
-            self._http.post("/api/media/sounds/upload",
-                            files={"file": (name, data, "audio/wav")}).raise_for_status()
-            self._sent.add(name)
-            self._start(name).raise_for_status()
-        except httpx.HTTPError as e:
-            log.warning("Could not play a sound: %s", e)
-            raise SoundError("Can't play through Reachy's speaker. Is another app using it?") from e
-
-    def _start(self, name: str) -> httpx.Response:
-        return self._http.post("/api/media/play_sound", json={"file": name})
+        if self._media.audio is None:
+            raise SoundError("Can't play through Reachy's speaker. Is another app using it?")
+        samples = _samples(path, self._media.get_output_audio_samplerate())
+        with self._lock:
+            self._media.push_audio_sample(samples)
 
     def stop(self) -> None:
-        self._quietly("/api/media/stop_sound")
+        if self._media.audio is not None:
+            with self._lock:
+                self._media.audio.clear_player()
 
-    def set_sway(self, on: bool) -> None:
-        self._quietly(f"/api/media/wobbling/{'enable' if on else 'disable'}")
-
-    def _quietly(self, path: str) -> None:
+    def close(self) -> None:
+        if self._media.audio is None:
+            return
         try:
-            self._http.post(path, timeout=2).raise_for_status()
-        except httpx.HTTPError as e:
-            log.warning("The robot did not accept %s: %s", path, e)
+            self._robot.disable_wobbling()
+        except ConnectionError:
+            log.info("Reachy was already gone")
+        self._media.stop_playing()
 
 
 @dataclass
@@ -88,6 +83,7 @@ class Performer:
         self._current: _Job | None = None
         self._now: dict[str, Any] | None = None
         self._closed = False
+        self._lost = False
         self._runs = 0
         self._listeners: list[Callable[[], None]] = []
         self.error: str | None = None
@@ -141,11 +137,13 @@ class Performer:
             error = None
             try:
                 self._play(job)
+                if self._lost:
+                    error = LOST
             except SoundError as e:
                 error = str(e)
             except Exception:
                 log.exception("Performance failed")
-                error = "Lost contact with Reachy. Check that it's on and connected."
+                error = "Something went wrong while moving Reachy. Try again."
             self.error = error
             self._announce(None)
             if self._next is None:
@@ -160,21 +158,20 @@ class Performer:
         self._runs += 1
         self._announce({"text": job.text, "id": job.sentence_id, "seconds": length,
                         "run": self._runs})
+        finished = False
         try:
             if job.wav:
-                self._sound.set_sway(True)
                 self._sound.play(job.wav)
             started = time.monotonic()
             self._gesture(job, started, length)
             if length is not None and not job.cancelled.is_set():
                 self._go_to_rest(job.cancelled)
                 job.cancelled.wait(max(0.0, started + length - time.monotonic()))
+            finished = not job.cancelled.is_set()
         finally:
-            if job.wav:
-                # Also covers a Stop that arrived while the clip was uploading.
-                if job.cancelled.is_set():
-                    self._sound.stop()
-                self._sound.set_sway(False)
+            # Also covers a Stop that arrived while the sound was starting.
+            if job.wav and not finished:
+                self._sound.stop()
 
     def _gesture(self, job: _Job, started: float, length: float | None) -> None:
         moves = [m for m in (self._catalog.get(g) for g in job.gestures) if m]
@@ -205,7 +202,13 @@ class Performer:
 
     def _send(self, pose: tuple[Any, Any, float]) -> None:
         head, antennas, body_yaw = pose
-        self._robot.set_target(head=head, antennas=antennas, body_yaw=body_yaw)
+        try:
+            self._robot.set_target(head=head, antennas=antennas, body_yaw=body_yaw)
+        except ConnectionError:
+            # The SDK reports a loss after one quiet second. Speech goes on meanwhile.
+            self._lost = True
+            return
+        self._lost = False
         self._pose = pose
 
     def _announce(self, now: dict[str, Any] | None) -> None:
@@ -233,3 +236,14 @@ def _same(a: tuple[Any, Any, float], b: tuple[Any, Any, float]) -> bool:
 def _seconds(path: Path) -> float:
     with wave.open(str(path)) as w:
         return w.getnframes() / w.getframerate()
+
+
+def _samples(path: Path, rate: int) -> Any:
+    """A mono 16-bit WAV as samples between -1 and 1, at the speaker's own rate."""
+    with wave.open(str(path)) as w:
+        sound, had = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768, w.getframerate()
+    count = round(len(sound) * rate / had)
+    if count == len(sound):
+        return sound.astype(np.float32)
+    # Dropping the frequencies the new rate can't hold keeps them from folding back as noise.
+    return (np.fft.irfft(np.fft.rfft(sound), count) * (count / len(sound))).astype(np.float32)
