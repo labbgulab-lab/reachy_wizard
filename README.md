@@ -153,3 +153,11 @@ Known limits:
 
 See [docs/development.md](docs/development.md). AI coding agents should start with
 [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE): you may use, change and share this app if you keep the license notice.
+
+`index.html` and `style.css` in the main folder come from the app template in Pollen Robotics'
+[Reachy Mini software](https://github.com/pollen-robotics/reachy_mini), which has the Apache 2.0
+license.
