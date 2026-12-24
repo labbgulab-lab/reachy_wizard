@@ -18,8 +18,7 @@ computer with Windows, Mac or Linux.
 
 ## 2. Download the app to your computer
 
-On this repository's GitHub page, press **Code**, then **Download ZIP**, and extract it. You need to
-be signed in to GitHub with an account that has been invited to the repository.
+On this repository's GitHub page, press **Code**, then **Download ZIP**, and extract it.
 
 Open a terminal **in the folder that contains `pyproject.toml`**. On Windows, open that folder in
 File Explorer, right-click an empty area and choose **Open in Terminal**.
@@ -40,7 +39,7 @@ scp -r pyproject.toml README.md reachy_wizard pollen@reachy-mini.local:/tmp/reac
 ssh pollen@reachy-mini.local "/venvs/apps_venv/bin/python -m pip install /tmp/reachy_wizard"
 ```
 
-- Each command asks for the robot's password. It is `root` unless your lab changed it. Nothing
+- Each command asks for the robot's password. It is `root` unless someone changed it. Nothing
   appears while you type it.
 - The first time, answer `yes` when asked whether to continue connecting.
 - If `reachy-mini.local` isn't found, or you have more than one Reachy, use the robot's IP address
@@ -72,8 +71,8 @@ Make the file readable only by the robot's own user, and disconnect:
 chmod 600 ~/.reachy_wizard/keys.json && exit
 ```
 
-Anyone who can sign in to the robot can read this key. On a shared robot, use a key that belongs to
-the lab, with a spending limit.
+Anyone who can sign in to the robot can read this key. On a shared robot, use a key made for
+that robot, with a spending limit.
 
 ## 5. Start it
 

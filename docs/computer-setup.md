@@ -4,9 +4,8 @@ Use this for a Lite Reachy, or to prepare sentences and practise with the simula
 
 ## 1. Download the app
 
-On this repository's GitHub page, press **Code**, then **Download ZIP**, and extract it. You need to
-be signed in to GitHub with an account that has been invited to the repository. On Windows, extract
-it somewhere with a short path, such as `C:\reachy`.
+On this repository's GitHub page, press **Code**, then **Download ZIP**, and extract it. On
+Windows, extract it somewhere with a short path, such as `C:\reachy`.
 
 Open a terminal **in the folder that contains `pyproject.toml`**. On Windows, open that folder in
 File Explorer, right-click an empty area and choose **Open in Terminal**.

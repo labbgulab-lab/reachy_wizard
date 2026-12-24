@@ -28,7 +28,8 @@ turns out differently, correct the guide in the same change.
   `REACHY_WIZARD_HOME` to a temporary folder.
 - **The robot moves when the app speaks.** Tell them before you start it with a real Reachy, so that
   there is clear space around it.
-- **This repository is private.** Ask before you publish it anywhere, including Hugging Face.
+- **This repository is public.** Keep keys, sentences, recordings and participant details out of it,
+  and ask before you push or publish anything for them.
 
 ## Testing changes
 
