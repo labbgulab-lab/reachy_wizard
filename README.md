@@ -13,131 +13,139 @@ tags:
 
 # Reachy Wizard
 
-Type a sentence and Reachy Mini says it, with a matching movement. Save sentences into
-sections and replay them with one press, from a phone or a computer. Works in Hebrew.
+A "Wizard of Oz" app for Reachy Mini. You type a sentence, and Reachy says it with a matching
+movement. Sentences can be saved into sections such as Opening, Questions and Closing, and replayed
+with one press from a phone or a computer. It speaks Hebrew, English and other languages.
 
-## Put it in Reachy Mini Control (Windows)
+![The app on a computer, with sentences in three sections](docs/images/computer.png)
 
-Run this in PowerShell, with the path of this folder at the end:
+## Status
 
-```powershell
-& "$env:LOCALAPPDATA\Reachy Mini Control\uv.exe" pip install --reinstall-package reachy-wizard --python "$env:LOCALAPPDATA\Reachy Mini Control\apps_venv\Scripts\python.exe" "C:\path\to\reachy_wizard"
-```
+- **Tested:** the app, its screens and its movements, on a simulated Reachy Mini on Windows.
+- **Not tested yet:** a physical Reachy, the robot setup steps, and real Gemini and ElevenLabs
+  voices. Do a full run on your robot before you use it in a session, and check the loudness, the
+  timing and how the movements look. Please update this list as you go.
 
-Reachy Wizard then appears with your installed apps in the **Applications** tab. Only one app runs
-at a time, so stop the running one first. Start Reachy Wizard and open `http://localhost:8042`.
+## Set it up
 
-To update it, run the same command again. To remove it, run:
-
-```powershell
-& "$env:LOCALAPPDATA\Reachy Mini Control\uv.exe" pip uninstall --python "$env:LOCALAPPDATA\Reachy Mini Control\apps_venv\Scripts\python.exe" reachy-wizard
-```
-
-## Or start it by hand
-
-You need Python 3.11 or newer, and Reachy (or its simulator) already running. Close any other
-app that is controlling Reachy first, or both will move it at once.
-
-On Windows, first put this folder somewhere with a short path, such as `C:\reachy_wizard`. In a
-deep folder, Windows refuses to load some of the parts. Then, in this folder:
-
-```powershell
-py -m venv .venv
-.venv\Scripts\python -m pip install -e .
-.venv\Scripts\python -m reachy_wizard.main
-```
-
-On Mac or Linux use `python3 -m venv .venv` and `.venv/bin/python` instead.
-
-Open `http://localhost:8042`. Press Ctrl+C in the window to stop the app.
+1. Install the app, either way:
+   - **[On a Wireless Reachy](docs/robot-setup.md)**: it runs on the robot and you control it from
+     a phone or computer. Best for sessions.
+   - **[On a computer](docs/computer-setup.md)**: for a Lite Reachy, or to prepare and practise
+     with the simulator.
+2. Add a voice key, as described below.
+3. Open the app, press **Voice**, choose a voice and press **Test in Hebrew**.
 
 ## Add a voice key
 
 The app needs a key from at least one voice service:
 
-- **Gemini**: <https://aistudio.google.com/apikey>. This key also chooses the movement for each
-  sentence. Without it, new sentences get a gentle head sway until you choose a movement by hand.
-- **ElevenLabs**: <https://elevenlabs.io/app/settings/api-keys>
+| Service | Get a key | Good to know |
+|---|---|---|
+| Gemini | <https://aistudio.google.com/apikey> | Also chooses the movement for each sentence. Start with this one. |
+| ElevenLabs | <https://elevenlabs.io/app/settings/api-keys> | Offers the voices in your ElevenLabs account. |
 
-On the machine that runs the app, create a file called `keys.json` in the `.reachy_wizard` folder
-of your home folder (on Windows, `C:\Users\you\.reachy_wizard\keys.json`):
-
-With a Gemini key only:
+The key goes in a file called `keys.json`, in the `.reachy_wizard` folder of the home folder, **on
+the machine that runs the app**. Phones never need it. The setup pages show how to make the file.
+It should contain one of these:
 
 ```json
 { "GEMINI_API_KEY": "your key" }
 ```
 
-With an ElevenLabs key only:
-
-```json
-{ "ELEVENLABS_API_KEY": "your key" }
-```
-
-With both, put a comma between them:
-
 ```json
 { "GEMINI_API_KEY": "your key", "ELEVENLABS_API_KEY": "your key" }
 ```
 
-If you use Notepad, choose "All files" when saving, or it names the file `keys.json.txt`. There is
-no need to restart. Press **Voice** in the app to
-choose a voice and hear it in Hebrew. Keys stay on that machine and are never sent to the phone.
+You don't need to restart the app after adding a key. **Never put a key in this repository, a chat
+or an email.**
 
-You can also set `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` as environment variables.
+## Use it
 
-**Cost:** to speak without delay, the app records your sentence each time you pause while typing.
-The voice service charges for each recording. Replaying a saved sentence is free and works
-without internet.
+| To | Do this |
+|---|---|
+| Say something now | Type it and press **Say** |
+| Keep it for later | Choose a section and press **Save** |
+| Replay a sentence | Press it |
+| Stop at once | Press **Stop**, which works from any phone or computer |
+| Change the text, movement, voice, order or section | Press **Edit** next to the sentence |
+| Add, rename or move a section | **Add section** or **Edit section** |
 
-## Use it from a phone
+On a computer: **Enter** says the sentence, **Shift+Enter** starts a new line, **Esc** stops, and
+**1 to 9** play the first nine saved sentences when you are not typing.
 
-The phone must be on the same Wi-Fi as the machine that runs the app.
+Several people can have the app open at once. Everyone sees the same sentences and what is playing.
 
-- App on your computer: open `http://<computer's address>:8042`. On Windows, `ipconfig` shows the
-  address as "IPv4 Address". If Windows asks about network access, allow private networks.
-- App on a Wireless Reachy: open `http://reachy-mini.local:8042`.
+<img src="docs/images/phone.png" alt="The app on a phone" width="280">
 
-The connection is not encrypted, so use a Wi-Fi network you trust.
+## Before a session
 
-## Install it on a Wireless Reachy
+- Save your sentences ahead of time and play each one once. Saved sentences play from their
+  recordings, without internet or cost. New sentences need internet.
+- Check that your phone can open the app on the Wi-Fi you will use. Guest, university and
+  conference networks often stop devices from reaching each other. A router or phone hotspot of
+  your own avoids this.
+- Stop any other Reachy app first. Only one can run at a time.
 
-```bash
-ssh pollen@reachy-mini.local "rm -rf /tmp/reachy_wizard"
-scp -r reachy_wizard pollen@reachy-mini.local:/tmp/reachy_wizard
-ssh pollen@reachy-mini.local "/venvs/apps_venv/bin/pip install /tmp/reachy_wizard"
+## Privacy, access and cost
+
+- **There is no password.** While the app runs, anyone on the same Wi-Fi who opens its address can
+  control Reachy, change your sentences and use your voice credit. Use a network you trust.
+- **What you type is sent to Google, ElevenLabs or both**, to make the voice and choose the
+  movement. This happens each time you pause while typing, even before you press **Say**. Don't
+  type names or other personal details of participants unless your study's rules allow it.
+- **Each of those pauses is a recording that the voice service may charge for.** Replaying a saved
+  sentence is free.
+- Reachy's software opens the microphone together with the speaker, so a computer may show it as in
+  use. This app never reads the microphone and records nobody.
+
+## How it works
+
+```mermaid
+flowchart LR
+    P["Phone or computer<br>(web page)"] -->|"Say or replay"| A["Reachy Wizard<br>on the robot or a computer"]
+    A -->|"Sentence"| V["Gemini or ElevenLabs"]
+    V -->|"Recording"| A
+    A -->|"Sentence"| M["Gemini"]
+    M -->|"Best movement"| A
+    A -->|"Sound and movement"| R["Reachy Mini"]
 ```
 
-Run these from the folder that contains `reachy_wizard`. If it has a `.venv` folder inside, copy the
-app without it, because it is large and only works on your computer. The same commands update the
-app. Then start Reachy Wizard from
-Reachy's dashboard. The keys file goes in the home folder of the user that runs the app there.
+1. The app is a small website that runs on the robot or a computer. Phones and other computers only
+   open its page, so they need nothing installed.
+2. While you type, it asks the voice service for a recording and asks Gemini to choose one of about
+   100 recorded emotions and dances.
+3. When you press **Say**, Reachy plays the recording and performs the movement, and its head sways
+   with the speech.
+4. When you press **Save**, the recording and the movement are kept, so a replay is the same every
+   time. You can choose another movement by hand.
 
-## On a computer
+Without a Gemini key, or if Gemini can't be reached, Reachy still speaks but only sways its head.
 
-| Key | Does |
+Sentences, recordings and keys are in the `.reachy_wizard` folder on the machine that runs the app.
+Each robot or computer has its own. Copy the folder to back it up or move it.
+
+## If something goes wrong
+
+| What you see | What to do |
 |---|---|
-| Enter | Say the sentence |
-| Shift+Enter | New line |
-| Esc | Stop |
-| 1 to 9 | Play one of the first nine saved sentences |
+| "Add a Gemini or ElevenLabs key to keys.json first" | Add the key on the machine that runs the app, not on your phone or another computer. |
+| "The app can't read keys.json" | Check the quotes, and that there is no comma after the last key. |
+| "The keys file is named keys.json.txt" | Rename it to `keys.json`. In Notepad, choose "All files" when saving. |
+| "...didn't accept the key" | Copy the key again from the service's website. |
+| "...usage limit is reached" | Wait, or check the credit in that service's account. |
+| "Can't reach Gemini" or "Can't reach ElevenLabs" | Check the internet. Saved sentences still work. |
+| "Lost contact with Reachy" | Check that Reachy is on, then stop and start the app. |
+| "Can't play through Reachy's speaker" | Stop any other app that uses it. |
+| The page doesn't open | Check that the app is running, the address starts with `http://`, and both devices are on the same Wi-Fi. |
 
-Number keys work when you are not typing in a box.
+Known limits:
 
-## Good to know
-
-- There is no password. While the app runs, anyone on the same Wi-Fi who opens its address can
-  control Reachy, change your sentences and use your voice credit.
-- Everything you save is in the `.reachy_wizard` folder. Copy it to back up or move your sentences.
-- While the app runs, your computer may show the microphone as in use. Reachy's software opens the
-  speaker and microphone together. This app never reads the microphone.
+- If changing the default voice is interrupted, some saved sentences keep the old voice.
+- Running out of ElevenLabs credit shows a general "try again" message.
+- If the sentence file is damaged, the app keeps a copy of it and starts with empty sections,
+  without explaining this on the screen.
 
 ## For developers
 
-```
-python -m pip install pytest
-python -m pytest
-python -m tests.demo
-```
-
-The last command shows the screens at `http://localhost:8043` with a stand-in voice and robot.
+See [docs/development.md](docs/development.md).
