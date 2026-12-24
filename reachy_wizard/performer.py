@@ -10,13 +10,17 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from reachy_mini.io.protocol import SetSpeechOffsetsCmd
 from reachy_mini.reachy_mini import INIT_ANTENNAS_JOINT_POSITIONS, INIT_HEAD_POSE
 from reachy_mini.utils.interpolation import linear_pose_interpolation
+from websockets.exceptions import ConnectionClosed
 
 log = logging.getLogger("reachy_wizard.performer")
 
 TICK = 0.01
 MAX_SPEED = 1.4
+# For about a second after the line closes, the SDK raises the second one.
+GONE = (ConnectionError, ConnectionClosed)
 LOST = "Lost contact with Reachy. Check that it's on, then start this app again."
 # The SDK rests the antennas 10 degrees out, because they shake when upright.
 REST = (INIT_HEAD_POSE, np.array(INIT_ANTENNAS_JOINT_POSITIONS), 0.0)
@@ -39,7 +43,15 @@ class RobotSound:
         if self._media.audio is not None:
             # In this order: the SDK starts the sway together with the speaker.
             robot.enable_wobbling()
+            self._media.enable_wobbling(self._sway)
             self._media.start_playing()
+
+    def _sway(self, offsets: tuple[float, ...]) -> None:
+        # Replaces the SDK's own version, which can fail on a closed line and block Stop.
+        try:
+            self._robot.client.send_command(SetSpeechOffsetsCmd(offsets=list(offsets)))
+        except GONE:
+            pass
 
     def play(self, path: Path) -> None:
         if self._media.audio is None:
@@ -58,7 +70,7 @@ class RobotSound:
             return
         try:
             self._robot.disable_wobbling()
-        except ConnectionError:
+        except GONE:
             log.info("Reachy was already gone")
         self._media.stop_playing()
 
@@ -87,6 +99,7 @@ class Performer:
         self._runs = 0
         self._listeners: list[Callable[[], None]] = []
         self.error: str | None = None
+        self.failures = 0
         self._thread = threading.Thread(target=self._work, name="performer", daemon=True)
         self._thread.start()
 
@@ -144,6 +157,8 @@ class Performer:
             except Exception:
                 log.exception("Performance failed")
                 error = "Something went wrong while moving Reachy. Try again."
+            if error:
+                self.failures += 1
             self.error = error
             self._announce(None)
             if self._next is None:
@@ -204,7 +219,7 @@ class Performer:
         head, antennas, body_yaw = pose
         try:
             self._robot.set_target(head=head, antennas=antennas, body_yaw=body_yaw)
-        except ConnectionError:
+        except GONE:
             # The SDK reports a loss after one quiet second. Speech goes on meanwhile.
             self._lost = True
             return

@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 
@@ -264,3 +265,22 @@ def test_a_failed_voice_change_keeps_old_recordings_and_says_so(rig):
 def test_preview_moves_without_speech(rig):
     rig.d.preview(["emotion:a"])
     assert rig.performer.played[0][1:3] == (None, ["emotion:a"])
+
+
+def test_a_damaged_recording_is_made_again(rig, tmp_path):
+    s = rig.d.save(rig.section, "שלום")
+    clip = tmp_path / "audio" / s.audio
+    for damage in (b"", b"RIFF"):
+        clip.write_bytes(damage)
+        before = len(rig.voice.said)
+        rig.d.play(s.id)
+        assert len(rig.voice.said) == before + 1 and clip.stat().st_size > 44
+
+
+def test_a_recording_is_safely_on_disk_before_it_is_listed(rig, monkeypatch):
+    rig.d.say("first, which also saves the default voice")
+    synced = []
+    real = os.fsync
+    monkeypatch.setattr("reachy_wizard.director.os.fsync", lambda f: (synced.append(f), real(f)))
+    rig.d.say("שלום")
+    assert synced

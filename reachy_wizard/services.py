@@ -3,7 +3,7 @@
 import threading
 from pathlib import Path
 
-from .voices import Voice, available, load_keys
+from .voices import Voice, VoiceError, available, load_keys
 
 
 class Services:
@@ -23,4 +23,7 @@ class Services:
             return dict(self._services)
 
     def key(self, provider: str) -> str | None:
-        return load_keys(self._home).get(provider)
+        try:
+            return load_keys(self._home).get(provider)
+        except VoiceError:
+            return None

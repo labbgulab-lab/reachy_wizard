@@ -10,7 +10,7 @@ description = "Type a sentence and Reachy Mini says it, with matching movement"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "reachy-mini",
+    "reachy-mini>=1.15.1",
     "httpx"
 ]
 keywords = ["reachy-mini-app"]
@@ -24,6 +24,7 @@ include-package-data = true
 
 [tool.setuptools.packages.find]
 where = ["."]
+include = ["reachy_wizard*"]
 
 [tool.setuptools.package-data]
 reachy_wizard = ["**/*"] # Also include all non-.py files

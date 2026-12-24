@@ -4,6 +4,7 @@ import wave
 
 import numpy as np
 import pytest
+from websockets.exceptions import ConnectionClosedError
 
 from reachy_wizard.performer import REST, Performer, RobotSound, SoundError
 
@@ -225,13 +226,15 @@ def test_a_robot_problem_does_not_end_the_worker(tmp_path):
     assert p.error is None and robot.at_rest()
 
 
-def test_speech_carries_on_through_a_short_loss_of_contact(tmp_path):
+# The SDK raises the second one for about a second after the line really closes.
+@pytest.mark.parametrize("loss", [ConnectionError("lost"), ConnectionClosedError(None, None)])
+def test_speech_carries_on_through_a_short_loss_of_contact(tmp_path, loss):
     class Blinking(FakeRobot):
         started = time.monotonic()
 
         def set_target(self, **k):
             if 0.05 < time.monotonic() - self.started < 0.2:
-                raise ConnectionError("lost")
+                raise loss
             super().set_target(**k)
 
     robot, sound = Blinking(), FakeSound()
@@ -278,7 +281,7 @@ class FakeMediaRobot:
 
     def __init__(self, audio=True, rate=16000):
         self.log, self.pushed, self.rate = [], [], rate
-        self.media = self
+        self.media = self.client = self
         self.audio = self if audio else None
 
     def get_output_audio_samplerate(self):
@@ -291,7 +294,10 @@ class FakeMediaRobot:
     def __getattr__(self, name):
         if name in ("enable_wobbling", "disable_wobbling", "start_playing", "stop_playing",
                     "clear_player"):
-            return lambda: self.log.append(name)
+            def call(*callback):
+                self.log.append(name)
+                self.sway = callback[0] if callback else None
+            return call
         raise AttributeError(name)
 
 
@@ -309,7 +315,7 @@ def test_the_speaker_opens_once_with_sway_on_first():
     # The SDK starts the sway together with the speaker, so it has to exist by then.
     robot = FakeMediaRobot()
     RobotSound(robot)
-    assert robot.log == ["enable_wobbling", "start_playing"]
+    assert robot.log == ["enable_wobbling", "enable_wobbling", "start_playing"]
 
 
 def test_a_clip_is_sent_whole_at_the_speakers_own_rate(tmp_path):
@@ -342,3 +348,39 @@ def test_no_speaker_is_a_plain_message_and_nothing_else_breaks(tmp_path):
         sound.play(write_wav(tmp_path / "a.wav", 0.1))
     sound.stop()
     sound.close()
+
+
+def test_a_lost_robot_can_not_stop_the_speaker_from_being_silenced():
+    # The SDK sends the head back to zero before it empties the speaker.
+    sent = []
+
+    class Gone(FakeMediaRobot):
+        def enable_wobbling(self, callback=None):
+            self.callback = callback
+
+        def send_command(self, command):
+            sent.append(command)
+            raise ConnectionClosedError(None, None)
+
+        def disable_wobbling(self):
+            raise ConnectionClosedError(None, None)
+
+        def clear_player(self):
+            self.callback((0.0,) * 6)
+            self.log.append("clear_player")
+
+    robot = Gone()
+    sound = RobotSound(robot)
+    sound.stop()
+    assert sent and robot.log[-1] == "clear_player"
+    sound.close()
+    assert robot.log[-1] == "stop_playing"
+
+
+def test_every_failure_is_counted_even_with_the_same_words(tmp_path, robot):
+    p = make(robot, FakeSound(error=SoundError("No speaker.")))
+    clip = write_wav(tmp_path / "a.wav", 0.1)
+    for expected in (1, 2):
+        p.perform("x", clip, [])
+        wait_idle(p)
+        assert (p.error, p.failures) == ("No speaker.", expected)

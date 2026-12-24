@@ -190,12 +190,21 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
 
     def state() -> dict[str, Any]:
         voice = director.default_voice()
+        ready: dict[str, Voice] = {}
+        keys_problem = None
+        try:
+            ready = services()
+        except VoiceError as e:
+            keys_problem = str(e)
         return {
             "sections": [asdict(s) for s in store.sections()],
             "settings": {"voice": asdict(voice) if voice else None},
-            "services": [{"id": s.id, "label": s.label} for s in services().values()],
+            "services": [{"id": s.id, "label": s.label} for s in ready.values()],
+            "keys_problem": keys_problem,
             "now": performer.now(),
             "problem": performer.error or director.notice,
+            # Lets a screen tell the same problem happening again from an old one.
+            "problem_number": performer.failures,
         }
 
     def check_gestures(ids: list[str]) -> list[str]:
@@ -324,10 +333,15 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
         event = screen[1]
 
         async def send() -> None:
-            while True:
-                event.clear()
-                await ws.send_json(await asyncio.to_thread(state))
-                await event.wait()
+            try:
+                while True:
+                    event.clear()
+                    await ws.send_json(await asyncio.to_thread(state))
+                    await event.wait()
+            except Exception:
+                # Hanging up makes the screen reconnect instead of showing old news.
+                log.exception("A screen could not be updated")
+                await ws.close(1011)
 
         sender = asyncio.create_task(send())
         try:

@@ -172,3 +172,30 @@ def test_only_services_with_a_key_are_available(tmp_path, monkeypatch):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     assert load_keys(tmp_path) == {}
     assert list(available({"elevenlabs": "x"})) == ["elevenlabs"]
+
+
+@pytest.mark.parametrize("content", ['{"GEMINI_API_KEY": "abc",}', '["abc"]', "abc", ""])
+def test_an_unreadable_keys_file_is_explained(tmp_path, monkeypatch, content):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    (tmp_path / "keys.json").write_text(content)
+    with pytest.raises(VoiceError, match="keys.json") as e:
+        load_keys(tmp_path)
+    assert e.value.code == "BAD_FILE" and "abc" not in str(e.value)
+    monkeypatch.setenv("GEMINI_API_KEY", "from-env")
+    assert load_keys(tmp_path) == {"gemini": "from-env"}
+
+
+def test_notepads_extra_txt_ending_is_explained(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    (tmp_path / "keys.json.txt").write_text("{}")
+    with pytest.raises(VoiceError, match="keys.json.txt"):
+        load_keys(tmp_path)
+
+
+def test_a_key_with_stray_letters_is_a_wrong_key():
+    for make in (GeminiVoice, ElevenLabsVoice):
+        with pytest.raises(VoiceError) as e:
+            make("abc\u201d\u05d0").speak("שלום", "Kore")
+        assert e.value.code == "BAD_KEY" and "abc" not in str(e.value)

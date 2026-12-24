@@ -147,7 +147,25 @@ function allSentences() {
   return state ? state.sections.flatMap((s) => s.sentences) : [];
 }
 
+// A button replaced between press and release never gets its click, so wait for the release.
+let pressing = false;
+let redrawAfterPress = false;
+
+function released() {
+  setTimeout(() => {
+    pressing = false;
+    if (redrawAfterPress) render();
+  });
+}
+addEventListener("pointerdown", () => { pressing = true; }, true);
+addEventListener("pointerup", released, true);
+addEventListener("pointercancel", released, true);
+addEventListener("blur", released);
+
 function render() {
+  showNews();
+  redrawAfterPress = pressing;
+  if (pressing) return;
   const { sections, now } = state;
   if (!sections.some((s) => s.id === openSection)) openSection = sections[0]?.id ?? null;
 
@@ -182,11 +200,15 @@ function render() {
 
   fill($("save-to"), sections.map((s) => [s.id, s.name]), openSection);
   $("save").disabled = sending > 0 || !sections.length;
-  if (state.problem !== shownProblem) {
-    shownProblem = state.problem;
-    showProblem(shownProblem);
+}
+
+function showNews() {
+  const problem = state.problem && `${state.problem_number} ${state.problem}`;
+  if (problem !== shownProblem) {
+    shownProblem = problem;
+    showProblem(state.problem);
   }
-  renderNow(now);
+  renderNow(state.now);
 }
 
 function sentenceRow(sentence, number, now) {
@@ -558,7 +580,7 @@ $("open-settings").addEventListener("click", async () => {
   const ready = state.services.length > 0;
   $("no-keys").hidden = ready;
   $("voice-fields").hidden = $("settings-save").hidden = !ready;
-  $("settings-error").textContent = "";
+  $("settings-error").textContent = state.keys_problem || "";
   $("settings").showModal();
   if (!ready) return;
   const current = state.settings.voice;

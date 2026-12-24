@@ -43,7 +43,9 @@ class ReachyWizard(ReachyMiniApp):
         add_routes(self.settings_app, director, store, catalog, performer, services)
         log.info("Ready. Sentences and keys are in %s", home)
         try:
-            stop_event.wait()
+            # With no time limit, Windows would not let Ctrl+C through.
+            while not stop_event.wait(0.5):
+                pass
         finally:
             director.close()
             performer.close()

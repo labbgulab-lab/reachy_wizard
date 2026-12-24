@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 import threading
+import wave
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -73,7 +74,7 @@ class Director:
         turn = self._take_turn()
         sentence = self._store.sentence(sentence_id)
         clip = self._clips / sentence.audio if sentence.audio else None
-        if clip is None or not clip.exists():
+        if clip is None or not _playable(clip):
             clip = self._record_now(sentence.text, self._resolve(sentence.voice))
             self._store.update_sentence(sentence_id, audio=clip.name)
         self._perform(turn, sentence.text, clip, sentence.gestures, sentence_id)
@@ -193,7 +194,7 @@ class Director:
         with self._lock:
             running = self._recording.get(name)
             if running is None:
-                if path.exists():
+                if _playable(path):
                     os.utime(path)
                     return path
                 mine: Future[Path] = Future()
@@ -203,7 +204,10 @@ class Director:
         try:
             data = self._services()[voice.provider].speak(text, voice.voice)
             temporary = path.with_suffix(".part")
-            temporary.write_bytes(data)
+            with open(temporary, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(temporary, path)
         except BaseException as e:
             with self._lock:
@@ -236,6 +240,15 @@ class Director:
                 while len(self._picks) > 200:
                     self._picks.popitem(last=False)
             return pick
+
+
+def _playable(clip: Path) -> bool:
+    """False if the recording is missing or was damaged, say by a power cut."""
+    try:
+        with wave.open(str(clip)) as w:
+            return w.getnframes() > 0
+    except (OSError, EOFError, wave.Error):
+        return False
 
 
 def _wait(pick: "Future[list[str]]") -> list[str]:

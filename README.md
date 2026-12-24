@@ -16,12 +16,31 @@ tags:
 Type a sentence and Reachy Mini says it, with a matching movement. Save sentences into
 sections and replay them with one press, from a phone or a computer. Works in Hebrew.
 
-## Start it
+## Put it in Reachy Mini Control (Windows)
+
+Run this in PowerShell, with the path of this folder at the end:
+
+```powershell
+& "$env:LOCALAPPDATA\Reachy Mini Control\uv.exe" pip install --reinstall-package reachy-wizard --python "$env:LOCALAPPDATA\Reachy Mini Control\apps_venv\Scripts\python.exe" "C:\path\to\reachy_wizard"
+```
+
+Reachy Wizard then appears with your installed apps in the **Applications** tab. Only one app runs
+at a time, so stop the running one first. Start Reachy Wizard and open `http://localhost:8042`.
+The first person to open it chooses the PIN.
+
+To update it, run the same command again. To remove it, run:
+
+```powershell
+& "$env:LOCALAPPDATA\Reachy Mini Control\uv.exe" pip uninstall --python "$env:LOCALAPPDATA\Reachy Mini Control\apps_venv\Scripts\python.exe" reachy-wizard
+```
+
+## Or start it by hand
 
 You need Python 3.11 or newer, and Reachy (or its simulator) already running. Close any other
 app that is controlling Reachy first, or both will move it at once.
 
-On Windows, in this folder:
+On Windows, first put this folder somewhere with a short path, such as `C:\reachy_wizard`. In a
+deep folder, Windows refuses to load some of the parts. Then, in this folder:
 
 ```powershell
 py -m venv .venv
@@ -31,7 +50,8 @@ py -m venv .venv
 
 On Mac or Linux use `python3 -m venv .venv` and `.venv/bin/python` instead.
 
-Open `http://localhost:8042`. The first person to open it chooses the PIN.
+Open `http://localhost:8042`. The first person to open it chooses the PIN. Press Ctrl+C in the
+window to stop the app.
 
 ## Add a voice key
 
@@ -44,14 +64,26 @@ The app needs a key from at least one voice service:
 On the machine that runs the app, create a file called `keys.json` in the `.reachy_wizard` folder
 of your home folder (on Windows, `C:\Users\you\.reachy_wizard\keys.json`):
 
+With a Gemini key only:
+
 ```json
-{
-  "GEMINI_API_KEY": "your key",
-  "ELEVENLABS_API_KEY": "your key"
-}
+{ "GEMINI_API_KEY": "your key" }
 ```
 
-Leave out the one you don't have. There is no need to restart. Press **Voice** in the app to
+With an ElevenLabs key only:
+
+```json
+{ "ELEVENLABS_API_KEY": "your key" }
+```
+
+With both, put a comma between them:
+
+```json
+{ "GEMINI_API_KEY": "your key", "ELEVENLABS_API_KEY": "your key" }
+```
+
+If you use Notepad, choose "All files" when saving, or it names the file `keys.json.txt`. There is
+no need to restart. Press **Voice** in the app to
 choose a voice and hear it in Hebrew. Keys stay on that machine and are never sent to the phone.
 
 You can also set `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` as environment variables.
@@ -73,11 +105,14 @@ The connection is not encrypted, so use a Wi-Fi network you trust.
 ## Install it on a Wireless Reachy
 
 ```bash
+ssh pollen@reachy-mini.local "rm -rf /tmp/reachy_wizard"
 scp -r reachy_wizard pollen@reachy-mini.local:/tmp/reachy_wizard
 ssh pollen@reachy-mini.local "/venvs/apps_venv/bin/pip install /tmp/reachy_wizard"
 ```
 
-Run the first command from the folder that contains `reachy_wizard`. Then start Reachy Wizard from
+Run these from the folder that contains `reachy_wizard`. If it has a `.venv` folder inside, copy the
+app without it, because it is large and only works on your computer. The same commands update the
+app. Then start Reachy Wizard from
 Reachy's dashboard. The keys file goes in the home folder of the user that runs the app there.
 
 ## On a computer

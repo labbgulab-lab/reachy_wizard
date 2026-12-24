@@ -28,18 +28,28 @@ class VoiceError(Exception):
 
 
 def load_keys(home: Path) -> dict[str, str]:
-    saved: dict[str, Any] = {}
+    """The keys by service. Raises VoiceError if there are none because of a faulty file."""
+    saved: Any = {}
+    problem = None
     path = Path(home) / "keys.json"
     if path.exists():
         try:
             saved = json.loads(path.read_text(encoding="utf-8-sig"))
-        except ValueError:
-            log.error("keys.json is not valid JSON, so its keys are ignored")
+        except (ValueError, OSError):
+            saved = None
+        if not isinstance(saved, dict):
+            saved = {}
+            problem = ("The app can't read keys.json. Check its quotes, and that there is no comma "
+                       "after the last key.")
+    elif path.with_name("keys.json.txt").exists():
+        problem = "The keys file is named keys.json.txt. Rename it to keys.json."
     keys = {}
     for provider, name in KEY_NAMES.items():
         value = (os.environ.get(name) or str(saved.get(name) or "")).strip()
         if value:
             keys[provider] = value
+    if problem and not keys:
+        raise VoiceError(problem, "BAD_FILE")
     return keys
 
 
@@ -68,14 +78,19 @@ class _Service:
         except httpx.TransportError:
             raise VoiceError(
                 f"Can't reach {self.label}. Saved sentences still work.", "OFFLINE") from None
+        except UnicodeEncodeError:
+            raise self._bad_key() from None
         if reply.is_success:
             return reply
         log.warning("%s answered with status %s", self.label, reply.status_code)
         if reply.status_code in (401, 403) or "API_KEY_INVALID" in reply.text:
-            raise VoiceError(f"{self.label} didn't accept the key in keys.json.", "BAD_KEY")
+            raise self._bad_key()
         if reply.status_code == 429:
             raise VoiceError(f"{self.label}'s usage limit is reached. Try again later.", "QUOTA")
         raise self._failed()
+
+    def _bad_key(self) -> VoiceError:
+        return VoiceError(f"{self.label} didn't accept the key in keys.json.", "BAD_KEY")
 
     def _failed(self) -> VoiceError:
         return VoiceError(f"{self.label} couldn't record that sentence. Try again.", "FAILED")

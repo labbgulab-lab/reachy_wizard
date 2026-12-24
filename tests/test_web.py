@@ -13,16 +13,16 @@ from tests.test_gestures import FakeLibrary
 
 
 class WebRig(Rig):
-    def __init__(self, home):
+    def __init__(self, home, services=None):
         super().__init__(home)
-        self.performer.error = None
+        self.performer.error, self.performer.failures = None, 0
         self.performer.now = lambda: None
         self.performer.on_change = lambda cb: None
         self.picker.answer = ["emotion:cheerful1"]
         catalog = Catalog(FakeLibrary({"cheerful1": "Happy."}), FakeLibrary({"nod": "Nod."}))
         self.app = FastAPI()
         web.add_routes(self.app, self.d, self.store, catalog, self.performer,
-                       lambda: self.services)
+                       services or (lambda: self.services))
 
     def client(self, pin="1234"):
         c = TestClient(self.app)
@@ -198,3 +198,35 @@ def test_keys_added_while_running_are_picked_up(tmp_path, monkeypatch):
     (tmp_path / "keys.json").write_text('{"GEMINI_API_KEY": "abc"}')
     assert list(s()) == ["gemini"] and s.key("gemini") == "abc"
     assert s()["gemini"] is s()["gemini"]
+
+
+def test_an_unreadable_keys_file_is_shown_and_sentences_still_load(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    (tmp_path / "keys.json").write_text("{oops")
+    r = WebRig(tmp_path, Services(tmp_path))
+    state = r.client().get("/api/state").json()
+    assert state["services"] == [] and len(state["sections"]) == 3
+    assert "keys.json" in state["keys_problem"]
+    assert Services(tmp_path).key("gemini") is None
+    r.d.close()
+
+
+def test_the_same_problem_again_is_new_to_the_screen(rig):
+    c = rig.client()
+    rig.performer.error, rig.performer.failures = "No speaker.", 1
+    first = c.get("/api/state").json()
+    rig.performer.failures = 2
+    second = c.get("/api/state").json()
+    assert first["problem"] == second["problem"] == "No speaker."
+    assert first["problem_number"] != second["problem_number"]
+
+
+def test_a_screen_that_can_not_be_updated_is_disconnected(rig, monkeypatch):
+    c = rig.client()
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        monkeypatch.setattr(rig.store, "sections", lambda: 1 / 0)
+        rig.d._listeners[0]()
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
