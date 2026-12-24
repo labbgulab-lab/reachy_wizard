@@ -1,75 +1,58 @@
+"""Reachy Wizard: type a sentence and Reachy Mini says it, with matching movement."""
+
+import logging
+import os
 import threading
+from pathlib import Path
+
 from reachy_mini import ReachyMini, ReachyMiniApp
-from reachy_mini.utils import create_head_pose
-import numpy as np
-import time
-from pydantic import BaseModel
+
+from .director import Director
+from .gestures import Catalog, GesturePicker
+from .performer import REST, DaemonSound, Performer
+from .services import Services
+from .store import Store
+from .web import add_routes
+
+log = logging.getLogger("reachy_wizard")
 
 
 class ReachyWizard(ReachyMiniApp):
-    # Optional: URL to a custom configuration page for the app
-    # eg. "http://localhost:8042"
+    # 0.0.0.0 so phones on the same Wi-Fi can open it.
     custom_app_url: str | None = "http://0.0.0.0:8042"
-    # Optional: specify a media backend ("gstreamer", "gstreamer_no_video", "default", etc.)
-    # On the wireless, use gstreamer_no_video to optimise CPU usage if the app does not use video streaming
     request_media_backend: str | None = None
 
-    def run(self, reachy_mini: ReachyMini, stop_event: threading.Event):
-        t0 = time.time()
+    def run(self, reachy_mini: ReachyMini, stop_event: threading.Event) -> None:
+        home = Path(os.environ.get("REACHY_WIZARD_HOME") or Path.home() / ".reachy_wizard")
+        store = Store(home)
+        services = Services(home)
+        try:
+            catalog = Catalog.load()
+        except Exception:
+            log.exception("Reachy's movements could not be loaded. Speech still works.")
+            catalog = Catalog.empty()
 
-        antennas_enabled = True
-        sound_play_requested = False
+        # Pins the targets to where the head is now, so nothing jumps.
+        reachy_mini.enable_motors()
+        reachy_mini.goto_target(REST[0], antennas=REST[1], body_yaw=REST[2], duration=1.0)
 
-        # You can ignore this part if you don't want to add settings to your app. If you set custom_app_url to None, you have to remove this part as well.
-        # === vvv ===
-        # The web server starts before run(), so the page in static/ can load
-        # before these routes exist. If it calls them on load, it should retry.
-        class AntennaState(BaseModel):
-            enabled: bool
-
-        @self.settings_app.post("/antennas")
-        def update_antennas_state(state: AntennaState):
-            nonlocal antennas_enabled
-            antennas_enabled = state.enabled
-            return {"antennas_enabled": antennas_enabled}
-
-        @self.settings_app.post("/play_sound")
-        def request_sound_play():
-            nonlocal sound_play_requested
-            sound_play_requested = True
-
-        # === ^^^ ===
-
-        # Main control loop
-        while not stop_event.is_set():
-            t = time.time() - t0
-
-            yaw_deg = 30.0 * np.sin(2.0 * np.pi * 0.2 * t)
-            head_pose = create_head_pose(yaw=yaw_deg, degrees=True)
-
-            if antennas_enabled:
-                amp_deg = 25.0
-                a = amp_deg * np.sin(2.0 * np.pi * 0.5 * t)
-                antennas_deg = np.array([a, -a])
-            else:
-                antennas_deg = np.array([0.0, 0.0])
-
-            if sound_play_requested:
-                print("Playing sound...")
-                reachy_mini.media.play_sound("wake_up.wav")
-                sound_play_requested = False
-
-            antennas_rad = np.deg2rad(antennas_deg)
-
-            reachy_mini.set_target(
-                head=head_pose,
-                antennas=antennas_rad,
-            )
-
-            time.sleep(0.02)
+        sound = DaemonSound(f"http://{reachy_mini.client.host}:{reachy_mini.client.port}")
+        performer = Performer(reachy_mini, sound, catalog)
+        director = Director(store, services, GesturePicker(lambda: services.key("gemini"), catalog),
+                            performer)
+        add_routes(self.settings_app, director, store, catalog, performer, services)
+        log.info("Ready. Sentences and keys are in %s", home)
+        try:
+            stop_event.wait()
+        finally:
+            director.close()
+            performer.close()
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    # httpx logs every web address it calls, which is noise here.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     app = ReachyWizard()
     try:
         app.wrapped_run()

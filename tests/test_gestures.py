@@ -103,3 +103,16 @@ def test_the_model_is_shown_the_sentence_and_the_choices(catalog):
     GesturePicker("k", catalog, httpx.Client(transport=httpx.MockTransport(handler))).pick("Hello!")
     assert "gemini-3.5-flash-lite" in seen["url"]
     assert "Hello!" in seen["body"] and "emotion:cheerful1" in seen["body"]
+
+
+def test_a_key_added_later_is_used(catalog):
+    keys = [None]
+    p = picker(catalog, '["emotion:curious1"]', key=lambda: keys[0])
+    assert p.pick("א") == []
+    keys[0] = "k"
+    assert p.pick("א") == ["emotion:curious1"]
+
+
+def test_an_empty_catalog_still_works():
+    empty = Catalog.empty()
+    assert empty.names() == [] and empty.get("emotion:cheerful1") is None

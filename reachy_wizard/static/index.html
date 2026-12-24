@@ -1,27 +1,134 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <title>Reachy Mini example app template</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/static/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reachy Wizard</title>
+  <link rel="stylesheet" href="/static/style.css">
 </head>
-
 <body>
-    <h1>Reachy Mini – Control Panel</h1>
+  <main id="pin-screen" class="pin-screen" hidden>
+    <form id="pin-form">
+      <h1 id="pin-title">Enter the PIN</h1>
+      <p id="pin-help"></p>
+      <label for="pin">PIN</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" required>
+      <p id="pin-error" class="error" aria-live="polite"></p>
+      <button class="primary">Continue</button>
+    </form>
+  </main>
 
-    <div id="controls">
-        <label style="display:flex; align-items:center; gap:8px;">
-            <input type="checkbox" id="antenna-checkbox" checked>
-            Antennas
-        </label>
+  <div id="app" hidden>
+    <header>
+      <h1>Reachy</h1>
+      <span id="status" class="status" role="status">Connecting</span>
+      <button id="open-settings" class="plain">Voice</button>
+    </header>
 
-        <button id="sound-btn">Play Sound</button>
+    <p id="problem" class="problem" role="alert" hidden></p>
+
+    <section class="composer" aria-label="New sentence">
+      <label for="text" class="hidden-label">Sentence for Reachy</label>
+      <textarea id="text" dir="auto" rows="2" maxlength="600" placeholder="Type what Reachy should say"></textarea>
+      <div class="actions">
+        <button id="say" class="primary">Say</button>
+        <button id="save">Save</button>
+        <label for="save-to" class="wide-only">in</label>
+        <select id="save-to" class="wide-only"></select>
+      </div>
+    </section>
+
+    <nav id="tabs" class="tabs" aria-label="Sections"></nav>
+    <div id="board" class="board"></div>
+    <button id="add-section" class="plain add-section">Add section</button>
+  </div>
+
+  <footer id="bar" class="bar" hidden>
+    <div class="now">
+      <div id="now" dir="auto" class="now-text">Ready</div>
+      <div class="track"><div id="progress"></div></div>
     </div>
+    <button id="stop" class="stop">Stop</button>
+  </footer>
 
-    <div id="status">Antennas status: running</div>
-    <script src="/static/main.js"></script>
+  <dialog id="edit" aria-labelledby="edit-title">
+    <form method="dialog" id="edit-form">
+      <h2 id="edit-title">Edit sentence</h2>
+      <label for="edit-text">Sentence</label>
+      <textarea id="edit-text" dir="auto" rows="3" maxlength="600"></textarea>
+      <label for="edit-gesture">Movement</label>
+      <div class="pair">
+        <select id="edit-gesture"></select>
+        <button type="button" id="edit-preview">Preview</button>
+      </div>
+      <p id="edit-second" class="note" hidden></p>
+      <label for="edit-voice">Voice</label>
+      <select id="edit-voice"></select>
+      <label for="edit-section">Section</label>
+      <select id="edit-section"></select>
+      <div class="pair">
+        <button type="button" id="edit-up">Move up</button>
+        <button type="button" id="edit-down">Move down</button>
+      </div>
+      <p id="edit-error" class="error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" id="edit-delete" class="danger">Delete</button>
+        <button type="button" data-close>Cancel</button>
+        <button id="edit-save" class="primary">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="section" aria-labelledby="section-title">
+    <form method="dialog" id="section-form">
+      <h2 id="section-title">Edit section</h2>
+      <label for="section-name">Name</label>
+      <input id="section-name" dir="auto" maxlength="40" autocomplete="off">
+      <div class="pair" id="section-moves">
+        <button type="button" id="section-earlier">Move earlier</button>
+        <button type="button" id="section-later">Move later</button>
+      </div>
+      <p id="section-error" class="error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" id="section-delete" class="danger">Delete</button>
+        <button type="button" data-close>Cancel</button>
+        <button id="section-save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <h2 id="settings-title">Default voice</h2>
+      <p id="no-keys" hidden>No voice service has a key yet. On the machine running this app, add a
+        Gemini or ElevenLabs key to <code>keys.json</code> in the <code>.reachy_wizard</code> folder,
+        then open this again. The README shows how.</p>
+      <div id="voice-fields">
+        <label for="service">Voice service</label>
+        <select id="service"></select>
+        <label for="voice">Voice</label>
+        <select id="voice"></select>
+        <button type="button" id="test-voice">Test in Hebrew</button>
+        <p class="note">Saved sentences that use the default voice are recorded again when you change it.</p>
+      </div>
+      <p id="settings-error" class="error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" data-close>Cancel</button>
+        <button id="settings-save" class="primary">Use this voice</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="confirm-text">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button value="no">Keep it</button>
+        <button value="yes" class="danger">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/main.js" type="module"></script>
 </body>
-
 </html>

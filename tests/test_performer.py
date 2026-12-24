@@ -7,7 +7,7 @@ import httpx
 import numpy as np
 import pytest
 
-from reachy_wizard.performer import DaemonSound, Performer, SoundError
+from reachy_wizard.performer import REST, DaemonSound, Performer, SoundError
 
 
 def write_wav(path, seconds):
@@ -28,7 +28,7 @@ class FakeRobot:
 
     def at_rest(self):
         _, head, antennas, yaw = self.targets[-1]
-        return np.allclose(head, np.eye(4)) and np.allclose(antennas, 0) and abs(yaw) < 1e-9
+        return np.allclose(head, np.eye(4)) and np.allclose(antennas, REST[1]) and abs(yaw) < 1e-9
 
 
 class FakeSound:
@@ -171,6 +171,22 @@ def test_an_unknown_gesture_still_speaks(tmp_path, robot):
     p.perform("x", write_wav(tmp_path / "a.wav", 0.1), ["nope"])
     wait_idle(p)
     assert ("play", "a.wav") in sound.events()
+
+
+def test_playing_the_same_sentence_twice_counts_as_a_new_run(tmp_path, robot):
+    p = make(robot, FakeSound())
+    clip, runs = write_wav(tmp_path / "a.wav", 0.3), []
+    for _ in range(2):
+        p.perform("x", clip, [], sentence_id="s1")
+        time.sleep(0.1)
+        runs.append(p.now()["run"])
+    wait_idle(p)
+    assert runs[0] != runs[1]
+
+
+def test_rest_is_the_robots_own_starting_pose():
+    from reachy_mini.reachy_mini import INIT_ANTENNAS_JOINT_POSITIONS
+    assert np.allclose(REST[1], INIT_ANTENNAS_JOINT_POSITIONS)
 
 
 def test_a_gesture_alone_plays_in_full_without_sound(robot):

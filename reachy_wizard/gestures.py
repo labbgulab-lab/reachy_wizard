@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -33,6 +34,10 @@ class Catalog:
 
         return cls(RecordedMoves(EMOTIONS), RecordedMoves(DANCES))
 
+    @classmethod
+    def empty(cls) -> "Catalog":
+        return cls(_NoMoves(), _NoMoves())
+
     def names(self) -> list[dict[str, str]]:
         return [{"id": i, "label": _label(name), "kind": kind}
                 for i, (kind, name) in self._ids.items()]
@@ -48,6 +53,11 @@ class Catalog:
         return "\n".join(f"{i}: {(self.get(i).description or '')[:90]}" for i in self._ids)
 
 
+class _NoMoves:
+    def list_moves(self) -> list[str]:
+        return []
+
+
 def _label(name: str) -> str:
     words = re.sub(r"(\d+)$", r" \1", name).replace("_", " ").replace("-", " ")
     return " ".join(words.split()).capitalize()
@@ -56,7 +66,7 @@ def _label(name: str) -> str:
 class GesturePicker:
     model = "gemini-3.5-flash-lite"
 
-    def __init__(self, key: str | None, catalog: Catalog, http: httpx.Client | None = None):
+    def __init__(self, key: str | Callable[[], str | None] | None, catalog: Catalog, http: httpx.Client | None = None):
         self._key = key
         self._catalog = catalog
         self._http = http or httpx.Client(timeout=4)
@@ -70,12 +80,13 @@ class GesturePicker:
 
     def pick(self, text: str) -> list[str]:
         """Up to two gesture ids. Empty when anything goes wrong, so speech never waits on it."""
-        if not self._key:
+        key = self._key() if callable(self._key) else self._key
+        if not key:
             return []
         try:
             reply = self._http.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
-                headers={"x-goog-api-key": self._key},
+                headers={"x-goog-api-key": key},
                 json={
                     "systemInstruction": {"parts": [{"text": self._instructions}]},
                     "contents": [{"role": "user", "parts": [{"text": text}]}],

@@ -12,13 +12,15 @@ from typing import Any
 
 import httpx
 import numpy as np
+from reachy_mini.reachy_mini import INIT_ANTENNAS_JOINT_POSITIONS, INIT_HEAD_POSE
 from reachy_mini.utils.interpolation import linear_pose_interpolation
 
 log = logging.getLogger("reachy_wizard.performer")
 
 TICK = 0.01
 MAX_SPEED = 1.4
-REST = (np.eye(4), np.zeros(2), 0.0)
+# The SDK rests the antennas 10 degrees out, because they shake when upright.
+REST = (INIT_HEAD_POSE, np.array(INIT_ANTENNAS_JOINT_POSITIONS), 0.0)
 
 
 class SoundError(Exception):
@@ -86,6 +88,7 @@ class Performer:
         self._current: _Job | None = None
         self._now: dict[str, Any] | None = None
         self._closed = False
+        self._runs = 0
         self._listeners: list[Callable[[], None]] = []
         self.error: str | None = None
         self._thread = threading.Thread(target=self._work, name="performer", daemon=True)
@@ -154,7 +157,9 @@ class Performer:
     def _play(self, job: _Job) -> None:
         self.error = None
         length = _seconds(job.wav) if job.wav else None
-        self._announce({"text": job.text, "id": job.sentence_id, "seconds": length})
+        self._runs += 1
+        self._announce({"text": job.text, "id": job.sentence_id, "seconds": length,
+                        "run": self._runs})
         try:
             if job.wav:
                 self._sound.set_sway(True)
