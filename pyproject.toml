@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+
+[project]
+name = "reachy_wizard"
+version = "0.1.0"
+description = "Type a sentence and Reachy Mini says it, with matching movement"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "reachy-mini",
+    "httpx"
+]
+keywords = ["reachy-mini-app"]
+
+[project.entry-points."reachy_mini_apps"]
+reachy_wizard = "reachy_wizard.main:ReachyWizard"
+
+[tool.setuptools]
+package-dir = { "" = "." }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+
+[tool.setuptools.package-data]
+reachy_wizard = ["**/*"] # Also include all non-.py files
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
