@@ -3,6 +3,5 @@ __pycache__/
 build/
 .venv/
 .pytest_cache/
-.superpowers/
 keys.json
 agents.local.md

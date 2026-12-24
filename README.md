@@ -13,8 +13,11 @@ tags:
 
 # Reachy Wizard
 
-A "Wizard of Oz" app for Reachy Mini. You type a sentence, and Reachy says it with a matching
-movement. Sentences can be saved into sections such as Opening, Questions and Closing, and replayed
+An app that lets a person speak through a Reachy Mini robot. You type a sentence, and Reachy says it
+with a matching movement. In research this is called a "Wizard of Oz" setup: the robot seems to act
+by itself while someone controls it.
+
+Sentences can be saved into sections such as Opening, Questions and Closing, and replayed
 with one press from a phone or a computer. It speaks Hebrew, English and other languages.
 
 ![The app on a computer, with sentences in three sections](docs/images/computer.png)
@@ -148,4 +151,5 @@ Known limits:
 
 ## For developers
 
-See [docs/development.md](docs/development.md).
+See [docs/development.md](docs/development.md). AI coding agents should start with
+[AGENTS.md](AGENTS.md).
