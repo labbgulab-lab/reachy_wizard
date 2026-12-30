@@ -13,6 +13,9 @@ There is no build step.
 | `voices.py` | Gemini and ElevenLabs, and reading the keys |
 | `services.py` | Keeps the voice services in step with the keys file |
 | `store.py` | Sections, sentences and settings, saved in one file |
+| `talk.py` | Conversations: the microphone, OpenAI for hearing and answering, and who speaks when |
+| `personalities.py` | The personalities for conversations, saved in one file |
+| `journal.py` | The session record |
 | `static/` | The screens |
 
 ## Run it

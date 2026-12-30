@@ -184,3 +184,181 @@ def test_a_screen_that_can_not_be_updated_is_disconnected(rig, monkeypatch):
         rig.d._listeners[0]()
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+class TalkWebRig(WebRig):
+    def __init__(self, home):
+        from reachy_wizard.journal import Journal
+        from tests.test_talk import TalkRig
+
+        self.inner = TalkRig(home)
+        self.__dict__.update(self.inner.__dict__)
+        self.performer.error, self.performer.failures = None, 0
+        self.performer.now = lambda: None
+        self.performer.on_change = lambda cb: None
+        self.journal = Journal(home)
+        self.d.watch(self.journal.note)
+        self.app = FastAPI()
+        web.add_routes(self.app, self.d, self.store, self.catalog, self.performer,
+                       lambda: self.services, self.journal, self.people, self.talk)
+
+
+@pytest.fixture
+def talking(tmp_path):
+    r = TalkWebRig(tmp_path)
+    yield r
+    r.talk.close()
+    r.d.close()
+    r.journal.close()
+
+
+def test_the_older_screens_still_work_without_conversations(rig):
+    state = rig.client().get("/api/state").json()
+    assert state["talk"] is None and state["session"] is None and state["personalities"] == []
+    assert rig.client().post("/api/talk/end").status_code == 404
+
+
+def test_a_conversation_from_start_to_end(talking):
+    from tests.test_director import until
+
+    c = talking.client()
+    state = c.get("/api/state").json()
+    assert state["talk"] == {"ready": True, "state": "off", "personality": None, "turns": [],
+                             "options": [], "microphone": True, "can_see": True, "camera": False,
+                             "can_follow": False, "following": False,
+                             "problem": None, "quick": False, "can_be_quick": False}
+    assert state["personalities"] == [{"id": talking.friend.id, "name": "חבר"},
+                                      {"id": talking.free.id, "name": "חופשי"}]
+    assert c.post("/api/talk/start", json={"personality_id": talking.friend.id}).status_code == 200
+    until(lambda: c.get("/api/state").json()["talk"]["state"] == "listening")
+    talking.inner.hear()
+    until(lambda: len(c.get("/api/state").json()["talk"]["turns"]) == 3)
+    assert c.get("/api/state").json()["talk"]["options"] == ["כן", "לא"]
+    assert c.post("/api/talk/heard", json={"text": "לא"}).status_code == 200
+    until(lambda: len(c.get("/api/state").json()["talk"]["turns"]) == 5)
+    assert c.post("/api/talk/heard", json={}).status_code == 200
+    until(lambda: len(c.get("/api/state").json()["talk"]["turns"]) == 7)
+    assert c.put("/api/talk/microphone", json={"on": False}).status_code == 200
+    assert c.get("/api/state").json()["talk"]["microphone"] is False
+    assert c.put("/api/talk/camera", json={"on": True}).status_code == 200
+    assert c.get("/api/state").json()["talk"]["camera"] is True
+    assert talking.store.settings()["camera"] is True
+    assert c.post("/api/stop").status_code == 200
+    assert c.get("/api/state").json()["talk"]["state"] == "paused"
+    assert c.post("/api/talk/resume").status_code == 200
+    assert c.get("/api/state").json()["talk"]["state"] == "listening"
+    assert c.post("/api/talk/pause").status_code == 200
+    assert c.post("/api/talk/end").status_code == 200
+    assert c.get("/api/state").json()["talk"]["state"] == "off"
+    reply = c.post("/api/talk/start", json={"personality_id": "gone"})
+    assert (reply.status_code, reply.json()["code"]) == (400, "INPUT")
+
+
+def test_personalities_can_be_made_changed_and_deleted_from_the_screen(talking):
+    c = talking.client()
+    made = c.post("/api/personalities", json={"name": "חדש", "instructions": "לשיר"}).json()
+    assert made["opening"] == "" and c.get(f"/api/personalities/{made['id']}").json() == made
+    moved = c.patch(f"/api/personalities/{made['id']}", json={"movement": "emotion:cheerful1"}).json()
+    assert moved["movement"] == "emotion:cheerful1" and moved["instructions"] == "לשיר"
+    reply = c.patch(f"/api/personalities/{made['id']}", json={"movement": "emotion:made_up"})
+    assert (reply.status_code, reply.json()["message"]) == (400, "Reachy doesn't know that movement.")
+    changed = c.patch(f"/api/personalities/{made['id']}", json={"opening": "שלום"}).json()
+    assert (changed["name"], changed["instructions"], changed["opening"]) == ("חדש", "לשיר", "שלום")
+    reply = c.post("/api/personalities", json={"name": "", "instructions": "x"})
+    assert (reply.status_code, reply.json()["message"]) == (400, "Give the personality a name.")
+    assert c.delete(f"/api/personalities/{made['id']}").status_code == 200
+    assert len(c.get("/api/state").json()["personalities"]) == 2
+
+
+def test_the_session_record_is_shown_and_a_new_session_can_be_started(talking):
+    c = talking.client()
+    assert c.get("/api/state").json()["session"]["file"] is None
+    c.post("/api/say", json={"text": "שלום"})
+    first = c.get("/api/state").json()["session"]
+    assert first["file"].endswith(".jsonl") and first["code"] == ""
+    second = c.post("/api/session", json={"code": "P07"}).json()
+    assert second["code"] == "P07" and second["file"].endswith("_P07.jsonl")
+    assert c.get("/api/state").json()["session"] == second
+    assert len(list(talking.journal.folder.glob("*.jsonl"))) == 2
+
+
+class FakeSpeaker:
+    def __init__(self, level=62):
+        self.level, self.broken = level, False
+
+    def volume(self):
+        return self.level
+
+    def set(self, volume):
+        from reachy_wizard.loudness import LoudnessError
+        if self.broken:
+            raise LoudnessError("Reachy's volume could not be changed. Try again.")
+        self.level = volume
+        return volume
+
+
+def test_the_volume_can_be_set_from_a_screen_and_is_kept(rig):
+    speaker = FakeSpeaker(62)
+    app = FastAPI()
+    web.add_routes(app, rig.d, rig.store, rig.catalog, rig.performer, lambda: rig.services,
+                   speaker=speaker)
+    c = TestClient(app)
+    assert c.get("/api/state").json()["volume"] == 62
+    assert c.put("/api/volume", json={"volume": 100}).json() == {"volume": 100}
+    assert c.get("/api/state").json()["volume"] == 100
+    assert rig.store.settings()["volume"] == 100
+    assert c.put("/api/volume", json={"volume": 130}).status_code == 400
+    speaker.broken = True
+    reply = c.put("/api/volume", json={"volume": 50})
+    assert reply.status_code == 502 and reply.json()["code"] == "VOLUME"
+    assert rig.store.settings()["volume"] == 100
+
+
+def test_without_a_speaker_to_ask_there_is_no_volume_control(rig):
+    c = rig.client()
+    assert c.get("/api/state").json()["volume"] is None
+    assert c.put("/api/volume", json={"volume": 50}).status_code == 404
+
+
+def test_a_dance_is_played_on_its_own_with_its_music(rig, tmp_path):
+    from tests.test_gestures import FakeSongs
+
+    music = tmp_path / "magic.ogg"
+    music.write_bytes(b"song")
+    catalog = Catalog(FakeLibrary({"cheerful1": "Happy."}), FakeLibrary({"nod": "Nod."}),
+                      FakeSongs({"feel-the-magic-in-the-air": music}))
+    seen = []
+    rig.d.watch(lambda event, **details: seen.append((event, details)))
+    app = FastAPI()
+    web.add_routes(app, rig.d, rig.store, catalog, rig.performer, lambda: rig.services)
+    c = TestClient(app)
+    kinds = {g["id"]: g["kind"] for g in c.get("/api/gestures").json()}
+    assert kinds["song:feel-the-magic-in-the-air"] == "song" and kinds["dance:nod"] == "dance"
+
+    assert c.post("/api/dance", json={"id": "song:feel-the-magic-in-the-air"}).status_code == 200
+    assert rig.performer.played[-1] == ("Feel the magic in the air", music,
+                                        ["song:feel-the-magic-in-the-air"],
+                                        "song:feel-the-magic-in-the-air")
+    assert rig.performer.danced is True
+    assert c.post("/api/dance", json={"id": "dance:nod"}).status_code == 200
+    assert rig.performer.played[-1] == ("Nod", None, ["dance:nod"], "dance:nod")
+    assert seen == [("danced", {"dance": "song:feel-the-magic-in-the-air", "music": True}),
+                    ("danced", {"dance": "dance:nod", "music": False})]
+
+    assert c.post("/api/dance", json={"id": "emotion:cheerful1"}).status_code == 400
+    assert c.post("/api/dance", json={"id": "song:unknown"}).status_code == 400
+    # A dance with music is a show of its own, never the movement of a sentence.
+    assert c.post("/api/preview",
+                  json={"gestures": ["song:feel-the-magic-in-the-air"]}).status_code == 400
+    assert c.post("/api/stop").status_code == 200 and rig.performer.stops == 1
+
+
+def test_hiding_is_offered_as_a_movement_for_a_sentence_and_is_no_dance(rig):
+    c = rig.client()
+    assert {"id": "pose:hide", "label": "Hide until the next sentence", "kind": "pose"} in c.get("/api/gestures").json()
+    rig.performer.lean = lambda pose=None, seconds=0.9: None
+    made = c.post("/api/sentences", json={"section_id": rig.section, "text": "איפה ריצ'י?"}).json()
+    changed = c.patch(f"/api/sentences/{made['id']}", json={"gestures": ["pose:hide"]})
+    assert changed.status_code == 200 and changed.json()["gestures"] == ["pose:hide"]
+    assert c.post(f"/api/play/{made['id']}").status_code == 200 and rig.d.hidden
+    assert c.post("/api/dance", json={"id": "pose:hide"}).status_code == 400

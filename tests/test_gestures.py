@@ -116,3 +116,61 @@ def test_a_key_added_later_is_used(catalog):
 def test_an_empty_catalog_still_works():
     empty = Catalog.empty()
     assert empty.names() == [] and empty.get("emotion:cheerful1") is None
+
+
+class FakeSong(FakeMove):
+    def __init__(self, description, sound_path):
+        super().__init__(description)
+        self.sound_path = sound_path
+
+
+class FakeSongs(FakeLibrary):
+    def get(self, name):
+        return FakeSong("", self.moves[name])
+
+
+def test_dances_with_music_are_listed_apart_and_never_offered_for_a_sentence(tmp_path):
+    with_songs = Catalog(FakeLibrary({"cheerful1": "Happy."}), FakeLibrary({"simple_nod": "A nod."}),
+                         FakeSongs({"feel-the-magic-in-the-air": tmp_path / "magic.ogg"}))
+    assert {"id": "song:feel-the-magic-in-the-air", "label": "Feel the magic in the air",
+            "kind": "song"} in with_songs.names()
+    assert with_songs.sound("song:feel-the-magic-in-the-air") == tmp_path / "magic.ogg"
+    assert with_songs.sound("dance:simple_nod") is None and with_songs.sound("song:none") is None
+    assert "song:" not in with_songs.menu() and "dance:simple_nod" in with_songs.menu()
+
+
+def test_without_the_dances_with_music_the_rest_is_there(catalog):
+    assert {g["kind"] for g in catalog.names()} == {"emotion", "dance"}
+
+
+def test_dances_recorded_on_this_robot_are_found_with_their_sound(tmp_path):
+    from reachy_wizard.gestures import OwnMoves
+
+    data = tmp_path / "local_dataset" / "data"
+    data.mkdir(parents=True)
+    move = {"description": "Ours", "time": [0.0, 0.5],
+            "set_target_data": [{"head": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+                                 "antennas": [0, 0], "body_yaw": 0.0, "check_collision": False}] * 2}
+    (data / "uga-uga.json").write_text(json.dumps(move), encoding="utf-8")
+    (data / "uga-uga.wav").write_bytes(b"sound")
+    (data / "quiet-one.json").write_text(json.dumps(move), encoding="utf-8")
+    # Sound recorded on its own, and a file that is no movement at all, are no dances.
+    (data / "only-sound.json").write_text(json.dumps(
+        {"time": [0.0, 0.5, 1.0], "set_target_data": [], "audio_only": True}), "utf-8")
+    (data / "only-sound.wav").write_bytes(b"sound")
+    (data / "broken.json").write_text("{", encoding="utf-8")
+    own = OwnMoves(tmp_path)
+    assert own.list_moves() == ["quiet-one", "uga-uga"]
+    assert own.get("uga-uga").sound_path == data / "uga-uga.wav"
+    assert own.get("quiet-one").sound_path is None and own.get("uga-uga").duration == 0.5
+
+    catalog = Catalog(FakeLibrary({"cheerful1": "Happy."}), FakeLibrary({}), None, own)
+    assert {"id": "own:uga-uga", "label": "Uga uga", "kind": "own"} in catalog.names()
+    assert catalog.sound("own:uga-uga") == data / "uga-uga.wav"
+    assert "own:" not in catalog.menu()
+    assert catalog.whole_dances() == [("own:quiet-one", "Quiet one", 0.5), ("own:uga-uga", "Uga uga", 0.5)]
+    # A text file beside a dance gives it its real name.
+    (data / "uga-uga.txt").write_text("עוגה עוגה\nשיר ילדים", encoding="utf-8")
+    assert {"id": "own:uga-uga", "label": "עוגה עוגה", "kind": "own"} in catalog.names()
+    assert catalog.whole_dances()[1] == ("own:uga-uga", "עוגה עוגה", 0.5)
+    assert OwnMoves(tmp_path / "nothing here").list_moves() == []

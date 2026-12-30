@@ -14,10 +14,11 @@ from fastapi import APIRouter, FastAPI, Request, Response, WebSocket, WebSocketD
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .director import Director
-from .gestures import Catalog
+from .gestures import Catalog, POSES
+from .loudness import LoudnessError
 from .store import Store, StoreError, VoiceChoice
 from .voices import Voice, VoiceError
 
@@ -69,6 +70,54 @@ class VoiceSetting(BaseModel):
     voice: VoiceIn
 
 
+class SessionIn(BaseModel):
+    code: str = ""
+
+
+class PersonalityIn(BaseModel):
+    name: str
+    instructions: str
+    opening: str = ""
+    movement: str = ""
+
+
+class PersonalityChange(BaseModel):
+    name: str = ""
+    instructions: str = ""
+    opening: str = ""
+    movement: str = ""
+
+
+class TalkIn(BaseModel):
+    personality_id: str
+
+
+class HeardIn(BaseModel):
+    # What the other person said. Left out when they said nothing.
+    text: str | None = None
+
+
+class MicrophoneIn(BaseModel):
+    on: bool
+
+
+class DanceIn(BaseModel):
+    id: str
+
+
+class ShowIn(BaseModel):
+    name: str
+    steps: list[dict[str, Any]]
+
+
+class ShowsIn(BaseModel):
+    shows: list[ShowIn] = Field(max_length=20)
+
+
+class VolumeIn(BaseModel):
+    volume: int = Field(ge=0, le=100)
+
+
 class Hub:
     """Wakes every open screen when something changes."""
 
@@ -96,12 +145,20 @@ def _problem(status: int, message: str, code: str) -> JSONResponse:
 
 
 def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
-               performer: Any, services: Callable[[], dict[str, Voice]]) -> None:
+               performer: Any, services: Callable[[], dict[str, Voice]],
+               journal: Any = None, personalities: Any = None, conversation: Any = None,
+               speaker: Any = None, shows: Any = None, stage: Any = None) -> None:
     hub = Hub()
     performer.on_change(hub.changed)
     director.on_change(hub.changed)
-    gesture_names = catalog.names()
-    known_gestures = {g["id"] for g in gesture_names}
+    if stage:
+        stage.on_change(hub.changed)
+    if conversation:
+        conversation.on_change(hub.changed)
+    gesture_names = catalog.names() + POSES
+    # A dance with music is a show of its own, and no movement for a sentence.
+    known_gestures = {g["id"] for g in gesture_names if g["kind"] in ("emotion", "dance", "pose")}
+    dances = {g["id"]: g["label"] for g in gesture_names if g["kind"] in ("dance", "song", "own")}
 
     class Route(APIRoute):
         # Done here rather than in middleware because these routes are added
@@ -117,6 +174,8 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
                     return _problem(400, str(e), "INPUT")
                 except VoiceError as e:
                     return _problem(502, str(e), e.code)
+                except LoudnessError as e:
+                    return _problem(502, str(e), "VOLUME")
                 except RequestValidationError:
                     return _problem(400, "The app sent something unexpected. Reload the page.",
                                     "INPUT")
@@ -142,7 +201,20 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
             "services": [{"id": s.id, "label": s.label} for s in ready.values()],
             "keys_problem": keys_problem,
             "now": performer.now(),
-            "problem": performer.error or director.notice,
+            "problem": (performer.error or director.notice or (stage and stage.problem)
+                        or (journal and journal.problem)),
+            # Without the steps, which only matter to whoever writes a show.
+            "shows": [{"id": s.id, "name": s.name, "steps": len(s.steps)}
+                      for s in (shows.all() if shows else [])],
+            "show": stage.status() if stage else None,
+            "session": journal.session() if journal else None,
+            # Without the instructions, which are long and only needed to edit one.
+            "personalities": [{"id": p.id, "name": p.name}
+                              for p in (personalities.all() if personalities else [])],
+            "talk": ({**conversation.status(), "quick": director.quick,
+                      "can_be_quick": director.can_be_quick()} if conversation else None),
+            # None hides the volume control, for a robot whose software does not say.
+            "volume": speaker.volume() if speaker else None,
             # Lets a screen tell the same problem happening again from an old one.
             "problem_number": performer.failures,
         }
@@ -175,6 +247,11 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
 
     @api.post("/api/stop")
     def stop() -> dict[str, bool]:
+        # Stop must leave Reachy silent, so a conversation waits to be resumed.
+        if conversation:
+            conversation.pause()
+        if stage:
+            stage.stop()
         director.stop()
         return {"ok": True}
 
@@ -187,6 +264,38 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
     def preview(body: GesturesIn) -> dict[str, bool]:
         director.preview(check_gestures(body.gestures))
         return {"ok": True}
+
+    @api.post("/api/dance")
+    def dance(body: DanceIn) -> dict[str, bool]:
+        if body.id not in dances:
+            raise StoreError("Reachy doesn't know that dance.")
+        director.dance(body.id, dances[body.id], catalog.sound(body.id))
+        return {"ok": True}
+
+    @api.post("/api/dance/stop")
+    def stop_dance() -> dict[str, bool]:
+        # Only the dance: a conversation it was part of goes on.
+        director.stop()
+        return {"ok": True}
+
+    if shows and stage:
+        @api.get("/api/shows")
+        def get_shows() -> list[dict[str, Any]]:
+            return [asdict(s) for s in shows.all()]
+
+        @api.put("/api/shows")
+        def put_shows(body: ShowsIn) -> list[dict[str, Any]]:
+            stage.stop()
+            return [asdict(s) for s in shows.replace([s.model_dump() for s in body.shows])]
+
+        @api.post("/api/shows/{show_id}/start")
+        def start_show(show_id: str) -> dict[str, bool]:
+            show = shows.get(show_id)
+            # A show is Reachy's alone: a conversation waits to be resumed.
+            if conversation:
+                conversation.pause()
+            stage.start(show)
+            return {"ok": True}
 
     @api.post("/api/sections")
     def add_section(body: SectionIn) -> dict[str, Any]:
@@ -247,6 +356,91 @@ def add_routes(app: FastAPI, director: Director, store: Store, catalog: Catalog,
     def change_settings(body: VoiceSetting) -> dict[str, bool]:
         director.set_default_voice(body.voice.choice())
         return {"ok": True}
+
+    if speaker:
+        @api.put("/api/volume")
+        def set_volume(body: VolumeIn) -> dict[str, int]:
+            volume = speaker.set(body.volume)
+            # Kept, because a robot can come back from a restart quieter than it was left.
+            store.update_settings(volume=volume)
+            return {"volume": volume}
+
+    if journal:
+        @api.post("/api/session")
+        def new_session(body: SessionIn) -> dict[str, Any]:
+            journal.begin(body.code)
+            return journal.session()
+
+    if personalities:
+        @api.get("/api/personalities/{personality_id}")
+        def get_personality(personality_id: str) -> dict[str, Any]:
+            return asdict(personalities.get(personality_id))
+
+        @api.post("/api/personalities")
+        def add_personality(body: PersonalityIn) -> dict[str, Any]:
+            check_gestures([body.movement] if body.movement else [])
+            return asdict(personalities.add(body.name, body.instructions, body.opening,
+                                            body.movement))
+
+        @api.patch("/api/personalities/{personality_id}")
+        def change_personality(personality_id: str, body: PersonalityChange) -> dict[str, Any]:
+            check_gestures([body.movement] if body.movement else [])
+            changes = {name: getattr(body, name) for name in body.model_fields_set}
+            return asdict(personalities.update(personality_id, **changes))
+
+        @api.delete("/api/personalities/{personality_id}")
+        def delete_personality(personality_id: str) -> dict[str, bool]:
+            personalities.delete(personality_id)
+            return {"ok": True}
+
+    if conversation:
+        @api.post("/api/talk/start")
+        def start_talking(body: TalkIn) -> dict[str, bool]:
+            conversation.start(body.personality_id)
+            return {"ok": True}
+
+        @api.post("/api/talk/pause")
+        def pause_talking() -> dict[str, bool]:
+            conversation.pause()
+            return {"ok": True}
+
+        @api.post("/api/talk/resume")
+        def resume_talking() -> dict[str, bool]:
+            conversation.resume()
+            return {"ok": True}
+
+        @api.post("/api/talk/heard")
+        def answer_for_them(body: HeardIn) -> dict[str, bool]:
+            conversation.tell(body.text)
+            return {"ok": True}
+
+        @api.put("/api/talk/microphone")
+        def use_microphone(body: MicrophoneIn) -> dict[str, bool]:
+            conversation.use_microphone(body.on)
+            return {"ok": True}
+
+        @api.put("/api/talk/camera")
+        def use_camera(body: MicrophoneIn) -> dict[str, bool]:
+            conversation.use_camera(body.on)
+            # Kept, so that whoever chose to switch the camera off does not have to do it again.
+            store.update_settings(camera=conversation.status()["camera"])
+            return {"ok": True}
+
+        @api.put("/api/talk/follow")
+        def use_following(body: MicrophoneIn) -> dict[str, bool]:
+            conversation.use_following(body.on)
+            store.update_settings(follow=conversation.status()["following"])
+            return {"ok": True}
+
+        @api.put("/api/talk/quick")
+        def answer_sooner(body: MicrophoneIn) -> dict[str, bool]:
+            director.use_quick_voice(body.on)
+            return {"ok": True}
+
+        @api.post("/api/talk/end")
+        def end_talking() -> dict[str, bool]:
+            conversation.end()
+            return {"ok": True}
 
     @api.websocket("/ws")
     async def live(ws: WebSocket) -> None:

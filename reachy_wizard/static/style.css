@@ -77,6 +77,11 @@ textarea { resize: vertical; display: block; }
 
 header { display: flex; align-items: center; gap: .75rem; margin-bottom: .5rem; }
 header button { margin-inline-start: auto; }
+header button:not([hidden]) ~ button { margin-inline-start: 0; }
+
+.volume { display: flex; align-items: center; gap: .75rem; margin-bottom: .5rem; color: var(--soft); }
+.volume input { flex: 1; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.volume output { min-width: 2.25rem; text-align: end; font-variant-numeric: tabular-nums; }
 .status { font-size: .875rem; color: var(--soft); }
 .status.on { color: var(--good); }
 .status.off { color: var(--danger); font-weight: 600; }
@@ -87,6 +92,38 @@ header button { margin-inline-start: auto; }
 #say { flex: 2; }
 #save { flex: 1; }
 .wide-only { display: none; }
+
+.talk { display: grid; gap: .5rem; margin-top: 1rem; padding: .75rem; background: var(--card); border: 1px solid var(--line); border-radius: .625rem; }
+.talk-pick { display: flex; gap: .5rem; }
+.talk-pick select { flex: 1; }
+.talk-more { display: flex; gap: 1.25rem; }
+.talk-more button { padding-inline: 0; min-height: 2rem; }
+.talk-live { display: grid; gap: .5rem; }
+.talk-state { font-weight: 600; color: var(--soft); }
+.talk-state.listening { color: var(--good); }
+.talk-state.paused { color: var(--danger); }
+.turns { list-style: none; margin: 0; padding: 0; display: grid; gap: .375rem; max-height: 15rem; overflow: auto; }
+.turns li { max-width: 85%; padding: .375rem .625rem; border: 1px solid var(--line); border-radius: .625rem; }
+.turns .reachy { justify-self: start; background: var(--accent-soft); border-color: transparent; }
+.turns .person { justify-self: end; }
+.turns .who { display: block; font-size: .75rem; color: var(--soft); }
+.options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.dances { margin-top: 1rem; padding: .75rem; background: var(--card); border: 1px solid var(--line); border-radius: .625rem; }
+.dances summary { font-weight: 600; cursor: pointer; min-height: 2rem; }
+.dances h2 { font-size: 1rem; color: var(--soft); margin: .75rem 0 .5rem; }
+.dance-stop { width: 100%; margin-top: 1rem; }
+.shows { margin-top: 1rem; padding: .75rem; background: var(--card); border: 1px solid var(--line); border-radius: .625rem; }
+.shows h2 { font-size: 1rem; margin: 0 0 .5rem; }
+.shows .options button { font-weight: 600; }
+.shows .options .playing { background: var(--accent); color: var(--on-accent); }
+.shows .stop { width: 100%; margin-top: .75rem; }
+.dances .options .playing { background: var(--accent); color: var(--on-accent); }
+.options button { border-color: var(--accent); color: var(--accent); }
+.options .quiet { border-color: var(--line); color: var(--soft); }
+.tell { display: flex; gap: .5rem; }
+.tell input { flex: 1; }
+.check { display: flex; align-items: center; gap: .5rem; }
+.check input { width: 1.25rem; min-height: 1.25rem; height: 1.25rem; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
 .tabs button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -122,7 +159,7 @@ header button { margin-inline-start: auto; }
 #progress { height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
 #progress.go { animation: fill linear forwards; }
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-.stop { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; min-height: 3.5rem; padding-inline: 1.75rem; }
+.stop, .dance-stop { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; min-height: 3.5rem; padding-inline: 1.75rem; }
 
 dialog {
   width: min(30rem, calc(100vw - 2rem));

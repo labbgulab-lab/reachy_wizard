@@ -11,8 +11,15 @@
     <header>
       <h1>Reachy</h1>
       <span id="status" class="status" role="status">Connecting</span>
+      <button id="open-session" class="plain" hidden>Session</button>
       <button id="open-settings" class="plain">Voice</button>
     </header>
+
+    <label id="volume-row" class="volume" hidden>
+      <span>Volume</span>
+      <input type="range" id="volume" min="0" max="100" step="5">
+      <output id="volume-value" for="volume"></output>
+    </label>
 
     <p id="problem" class="problem" role="alert" hidden></p>
 
@@ -26,6 +33,63 @@
         <select id="save-to" class="wide-only"></select>
       </div>
     </section>
+
+    <section id="talk" class="talk" aria-label="Conversation" hidden>
+      <div class="talk-pick">
+        <label for="talk-who" class="hidden-label">Personality</label>
+        <select id="talk-who"></select>
+        <button id="talk-start" class="primary">Start conversation</button>
+      </div>
+      <div class="talk-more">
+        <button id="talk-edit" class="plain">Edit personality</button>
+        <button id="talk-new" class="plain">New personality</button>
+      </div>
+      <p id="talk-setup" class="note" hidden>To hold a conversation, add an OpenAI key to
+        <code>keys.json</code> on the machine running this app. The README shows how.</p>
+      <div id="talk-live" class="talk-live" hidden>
+        <p id="talk-state" class="talk-state" role="status"></p>
+        <ol id="talk-turns" class="turns" aria-label="What was said"></ol>
+        <p class="note">Answers come from Reachy's microphone. If it misses one, press or type it.</p>
+        <div id="talk-options" class="options" aria-label="Likely answers"></div>
+        <form id="talk-tell" class="tell">
+          <label for="talk-heard" class="hidden-label">What they said</label>
+          <input id="talk-heard" dir="auto" maxlength="600" autocomplete="off" placeholder="Type what they said">
+          <button>Send</button>
+        </form>
+        <label class="check"><input type="checkbox" id="talk-microphone"> Listen through the microphone</label>
+        <label class="check" id="talk-quick-row"><input type="checkbox" id="talk-quick"> Answer sooner, with the quicker voice</label>
+        <label class="check" id="talk-follow-row"><input type="checkbox" id="talk-follow"> Turn towards whoever is speaking</label>
+        <label class="check" id="talk-camera-row"><input type="checkbox" id="talk-camera"> Let Reachy see through its camera</label>
+        <div class="pair">
+          <button id="talk-pause">Pause</button>
+          <button id="talk-end">End conversation</button>
+        </div>
+      </div>
+      <p id="talk-problem" class="error" aria-live="polite"></p>
+    </section>
+
+    <section id="shows" class="shows" aria-label="Shows" hidden>
+      <h2>Shows</h2>
+      <div id="show-list" class="options"></div>
+      <button type="button" id="show-stop" class="stop" hidden>Stop the show</button>
+    </section>
+
+    <button type="button" id="dance-stop" class="dance-stop" hidden>Stop the dance</button>
+    <details id="dances" class="dances" hidden>
+      <summary>Dances</summary>
+      <div id="dances-own-part">
+        <h2>Our own</h2>
+        <div id="dances-own" class="options"></div>
+      </div>
+      <div id="dances-music-part">
+        <h2>With music</h2>
+        <div id="dances-music" class="options"></div>
+      </div>
+      <div id="dances-quiet-part">
+        <h2>Without music</h2>
+        <div id="dances-quiet" class="options"></div>
+      </div>
+    </details>
 
     <nav id="tabs" class="tabs" aria-label="Sections"></nav>
     <div id="board" class="board"></div>
@@ -107,6 +171,44 @@
       <div class="dialog-actions">
         <button type="button" data-close>Cancel</button>
         <button id="settings-save" class="primary">Use this voice</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="who" aria-labelledby="who-title">
+    <form method="dialog" id="who-form">
+      <h2 id="who-title">New personality</h2>
+      <label for="who-name">Name</label>
+      <input id="who-name" dir="auto" maxlength="40" autocomplete="off">
+      <label for="who-instructions">Who Reachy is and what it should do</label>
+      <textarea id="who-instructions" dir="auto" rows="10" maxlength="8000"></textarea>
+      <label for="who-opening">First sentence (optional)</label>
+      <textarea id="who-opening" dir="auto" rows="2" maxlength="600"></textarea>
+      <p class="note">Reachy says the first sentence word for word. Leave it empty and Reachy opens in its own words.</p>
+      <label for="who-movement">Movement with the first sentence</label>
+      <select id="who-movement"></select>
+      <p id="who-error" class="error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" id="who-delete" class="danger">Delete</button>
+        <button type="button" data-close>Cancel</button>
+        <button id="who-save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="session" aria-labelledby="session-title">
+    <form method="dialog" id="session-form">
+      <h2 id="session-title">Session record</h2>
+      <p id="session-now"></p>
+      <label for="session-code">Code for the next session</label>
+      <input id="session-code" dir="auto" maxlength="40" autocomplete="off" placeholder="For example P07">
+      <p class="note">Everything Reachy says, and in a conversation everything it hears, is written
+        to a file in the <code>sessions</code> folder on the machine running this app. Sound is
+        not kept. Use a code, not a person's name.</p>
+      <p id="session-error" class="error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button type="button" data-close>Close</button>
+        <button id="session-save" class="primary">Start a new session</button>
       </div>
     </form>
   </dialog>

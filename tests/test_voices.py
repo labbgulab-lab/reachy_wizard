@@ -171,7 +171,27 @@ def test_only_services_with_a_key_are_available(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     assert load_keys(tmp_path) == {}
-    assert list(available({"elevenlabs": "x"})) == ["elevenlabs"]
+    # ElevenLabs' quicker voices come with the same key.
+    assert list(available({"elevenlabs": "x"})) == ["elevenlabs", "elevenlabs_quick"]
+    assert list(available({"gemini": "x"})) == ["gemini"]
+
+
+def test_the_quicker_elevenlabs_voice_asks_for_raw_sound_and_returns_wav():
+    from reachy_wizard.voices import ElevenLabsQuickVoice
+
+    seen = {}
+
+    def handler(req):
+        seen["url"], seen["body"] = str(req.url), json.loads(req.content)
+        return httpx.Response(200, content=b"\x01\x00\x02\x00" * 6000 + b"\x07")
+
+    data = ElevenLabsQuickVoice(KEY, client(handler)).speak("שלום", "v1")
+    assert_good_wav(data)
+    assert seen["url"] == ("https://api.elevenlabs.io/v1/text-to-speech/v1/stream"
+                           "?output_format=pcm_24000")
+    assert seen["body"] == {"model_id": "eleven_v4_turbo", "text": "שלום"}
+    with pytest.raises(VoiceError):
+        ElevenLabsQuickVoice(KEY, client(lambda req: httpx.Response(200, content=b""))).speak("x", "v1")
 
 
 @pytest.mark.parametrize("content", ['{"GEMINI_API_KEY": "abc",}', '["abc"]', "abc", ""])

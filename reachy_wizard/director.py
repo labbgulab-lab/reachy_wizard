@@ -12,13 +12,16 @@ from concurrent.futures import TimeoutError as NotReady
 from pathlib import Path
 from typing import Any
 
+from .gestures import HIDE
+from .performer import DUCK, HIDING
 from .store import Sentence, Store, StoreError, VoiceChoice, clean_text
-from .voices import KEY_NAMES, Voice, VoiceError
+from .voices import KEY_NAMES, ElevenLabsQuickVoice, Voice, VoiceError
 
 log = logging.getLogger("reachy_wizard.director")
 
 _UNCHANGED: Any = object()
-_LABELS = {"gemini": "Gemini", "elevenlabs": "ElevenLabs"}
+QUICK = ElevenLabsQuickVoice.QUICK
+_LABELS = {"gemini": "Gemini", "elevenlabs": "ElevenLabs", QUICK: "ElevenLabs"}
 
 
 class Director:
@@ -38,7 +41,12 @@ class Director:
         self._turn = 0
         self._voice_change = 0
         self._listeners: list[Callable[[], None]] = []
+        self._watchers: list[Callable[..., None]] = []
         self.notice: str | None = None
+        # Whether Reachy is in hiding, where a sentence can leave it until the next.
+        self.hidden = False
+        # Whether answers in a conversation are spoken with the quicker voice, to wait less.
+        self.quick = bool(store.settings().get("quick"))
 
     def close(self) -> None:
         self.stop()
@@ -48,6 +56,17 @@ class Director:
 
     def on_change(self, listener: Callable[[], None]) -> None:
         self._listeners.append(listener)
+
+    def watch(self, watcher: Callable[..., None]) -> None:
+        """Call `watcher(event, **details)` for everything Reachy is made to say or do."""
+        self._watchers.append(watcher)
+
+    def _tell(self, event: str, **details: Any) -> None:
+        for watcher in self._watchers:
+            try:
+                watcher(event, **details)
+            except Exception:
+                log.exception("A watcher failed")
 
     # Speaking
 
@@ -63,12 +82,32 @@ class Director:
         except VoiceError as e:
             log.info("Could not prepare a sentence: %s", e.code)
 
-    def say(self, text: str, voice: VoiceChoice | None = None) -> None:
+    def say(self, text: str, voice: VoiceChoice | None = None,
+            gestures: list[str] | None = None, source: str = "typed") -> None:
+        """Say this now. With `gestures` left out, a movement is chosen to fit the words."""
         text = clean_text(text)
         turn = self._take_turn()
-        pick = self._pick(text)
-        clip = self._record_now(text, self._resolve(voice))
-        self._perform(turn, text, clip, pick.result() if pick.done() else [])
+        pick = self._pick(text) if gestures is None else None
+        choice = self._resolve(voice)
+        if source == "conversation" and self.quick and self.can_be_quick():
+            choice = VoiceChoice(QUICK, choice.voice)
+        clip = self._record_now(text, choice)
+        if pick is not None:
+            gestures = pick.result() if pick.done() else []
+        self._perform(turn, text, clip, gestures or [], source=source)
+
+    def can_be_quick(self) -> bool:
+        """The quicker voice is the same ElevenLabs voice through another model."""
+        voice = self.default_voice()
+        try:
+            return bool(voice and voice.provider == "elevenlabs" and QUICK in self._services())
+        except VoiceError:
+            return False
+
+    def use_quick_voice(self, on: bool) -> None:
+        self.quick = bool(on)
+        self._store.update_settings(quick=self.quick)
+        self._tell("quick_voice", on=self.quick)
 
     def play(self, sentence_id: str) -> None:
         turn = self._take_turn()
@@ -77,15 +116,34 @@ class Director:
         if clip is None or not _playable(clip):
             clip = self._record_now(sentence.text, self._resolve(sentence.voice))
             self._store.update_sentence(sentence_id, audio=clip.name)
-        self._perform(turn, sentence.text, clip, sentence.gestures, sentence_id)
+        self._perform(turn, sentence.text, clip, sentence.gestures, sentence_id, source="saved")
 
     def preview(self, gestures: list[str]) -> None:
         self._perform(self._take_turn(), "Movement preview", None, gestures)
+
+    def dance(self, gesture_id: str, name: str, music: Path | None = None) -> None:
+        """A dance on its own, with its music if it has any."""
+        turn = self._take_turn()
+        with self._lock:
+            if turn != self._turn:
+                return
+            self.come_out()
+            self._performer.perform(name, music, [gesture_id], sentence_id=gesture_id, dance=True)
+            self._tell("danced", dance=gesture_id, music=music is not None)
 
     def stop(self) -> None:
         with self._lock:
             self._turn += 1
             self._performer.stop()
+            self.come_out()
+        self._tell("stopped")
+
+    def come_out(self) -> None:
+        """Out of hiding, if Reachy is there."""
+        with self._lock:
+            if self.hidden:
+                self.hidden = False
+                self._performer.lean(None)
 
     def _take_turn(self) -> int:
         with self._lock:
@@ -93,11 +151,25 @@ class Director:
             return self._turn
 
     def _perform(self, turn: int, text: str, clip: Path | None, gestures: list[str],
-                 sentence_id: str | None = None) -> None:
+                 sentence_id: str | None = None, source: str = "typed") -> None:
         # Stop, or a newer press, may have come while this was being recorded.
         with self._lock:
-            if turn == self._turn:
-                self._performer.perform(text, clip, gestures, sentence_id=sentence_id)
+            if turn != self._turn:
+                return
+            if HIDE in gestures:
+                # Each time, because a conversation may have had Reachy look up meanwhile.
+                self.hidden = True
+                self._performer.lean(HIDING, DUCK)
+            else:
+                # Straight into the sentence's own movement, with no stop at rest.
+                self.come_out()
+            self._performer.perform(text, clip, [g for g in gestures if g != HIDE],
+                                    sentence_id=sentence_id)
+            if clip is None:
+                self._tell("moved", gestures=gestures)
+            else:
+                self._tell("said", text=text, source=source, sentence=sentence_id,
+                           gestures=gestures, recording=clip.name)
 
     # Saving
 
@@ -181,7 +253,8 @@ class Director:
             self._store.update_settings(voice={"provider": provider, "voice": voice.voice})
         if voice.provider not in services:
             label = _LABELS.get(voice.provider, voice.provider)
-            name = KEY_NAMES.get(voice.provider, "its key")
+            name = KEY_NAMES.get("elevenlabs" if voice.provider == QUICK else voice.provider,
+                                 "its key")
             raise VoiceError(f"Add {name} to keys.json to use {label}.", "NO_KEY")
         return voice
 

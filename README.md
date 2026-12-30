@@ -24,10 +24,16 @@ with one press from a phone or a computer. It speaks Hebrew, English and other l
 
 ## Status
 
-- **Tested:** the app, its screens and its movements, on a simulated Reachy Mini on Windows.
-- **Not tested yet:** a physical Reachy, the robot setup steps, and real Gemini and ElevenLabs
-  voices. Do a full run on your robot before you use it in a session, and check the loudness, the
-  timing and how the movements look. Please update this list as you go.
+- **Tested on a simulated Reachy Mini on Windows:** the app, its screens and its movements.
+- **Tried on one physical Reachy Mini (Wireless, software 1.15.1):** saved and typed sentences with an
+  ElevenLabs voice and movement; conversations in Hebrew with spoken, pressed and typed answers; the
+  camera in a conversation; the session record. The microphone was tried in a quiet room, with
+  sentences played from a computer's speakers.
+- **Not tested yet:** the robot setup steps as written (the app was copied to the robot by hand),
+  Gemini voices on a physical Reachy, conversations with children's voices or in a noisy room, the
+  conversation controls on a real phone or tablet, and conversations in the demo. Do a full run on
+  your robot before you use it in a session, and check the loudness, the timing and how the
+  movements look. Please update this list as you go.
 
 ## Set it up
 
@@ -60,6 +66,10 @@ It should contain one of these:
 { "GEMINI_API_KEY": "your key", "ELEVENLABS_API_KEY": "your key" }
 ```
 
+To let Reachy hold a conversation by itself, add an OpenAI key in the same way, as
+`"OPENAI_API_KEY"`. OpenAI only listens and chooses the words. The voice is still Gemini's or
+ElevenLabs'.
+
 You don't need to restart the app after adding a key. **Never put a key in this repository, a chat
 or an email.**
 
@@ -71,13 +81,50 @@ or an email.**
 | Keep it for later | Choose a section and press **Save** |
 | Replay a sentence | Press it |
 | Stop at once | Press **Stop**, which works from any phone or computer |
+| Play a dance | Open **Dances** and press one. **With music** are dances made to well-known songs, from 9 seconds to over 3 minutes; **Without music** are Reachy's own. **Our own** are dances recorded on this robot with Reachy's Marionette app; they show after this app is started again. **Stop the dance** or **Stop** ends it in the middle. |
+| Play a whole show at one press | Press it under **Shows**. A show is sentences, dances and pauses in order, written to `shows.json` through `PUT /api/shows`: each step is `{"say": words, "gestures": [ids]}`, `{"dance": id}` or `{"pause": seconds}`. A sentence with `"hide": true` is said from hiding, head tucked down, and Reachy stays hidden until the next sentence or dance. **Stop** ends it, and so does pressing any sentence. **Stop the dance** only skips the dance. |
+| Give one of your own dances its real name | Put a text file with the name on its first line beside the dance, for example `uga-uga.txt` beside `uga-uga.json`. |
+| Make Reachy louder or quieter | Drag **Volume** at the top. The app sets it again each time it starts. |
 | Change the text, movement, voice, order or section | Press **Edit** next to the sentence |
+| Have Reachy hide, for peekaboo | **Edit** the sentence and choose the movement **Hide until the next sentence**. Reachy says it with its head tucked down and antennas folded, and stays so until the next sentence, a dance or **Stop**. |
 | Add, rename or move a section | **Add section** or **Edit section** |
 
 On a computer: **Enter** says the sentence, **Shift+Enter** starts a new line, **Esc** stops, and
 **1 to 9** play the first nine saved sentences when you are not typing.
 
 Several people can have the app open at once. Everyone sees the same sentences and what is playing.
+
+### Conversations
+
+With an OpenAI key, Reachy can also talk by itself. A **personality** tells it who it is and what
+to do, for example a game to lead, and can give the first sentence word for word. While
+somebody speaks, Reachy leans in a little to listen, and stays so until it answers a few seconds
+later.
+
+| To | Do this |
+|---|---|
+| Start | Choose a personality and press **Start conversation** |
+| Answer by voice | Speak to Reachy. It listens after it finishes each sentence. |
+| Answer by hand | Press one of the likely answers, type what was said and press **Send**, or press **No answer** |
+| Use pressed answers only, for example in a noisy room | Untick **Listen through the microphone** |
+| Let Reachy see who it is talking to | Tick **Let Reachy see through its camera**. It stays as you leave it. |
+| Have Reachy turn to whoever is speaking | Tick **Turn towards whoever is speaking**. Reachy's microphones tell the side a voice comes from, and the head turns up to 40 degrees to it while the person speaks. Shown only on robots whose software tells directions. |
+| Get answers sooner | Tick **Answer sooner, with the quicker voice**: the same ElevenLabs voice through a faster model, about a second sooner per answer and a little less expressive. Shown only when the default voice is an ElevenLabs one. |
+| Ask Reachy to dance | Ask it in the conversation. It offers two or three of the dances with music and your own, by name and as buttons, dances the one chosen and goes on talking. **Stop the dance** ends only the dance. |
+| Step in | Press any saved sentence, or type and **Say**. Reachy says it and the conversation goes on from there. |
+| Silence Reachy | Press **Stop**. The conversation waits until you press **Resume**. |
+| Write or change a personality | **New personality** or **Edit personality** |
+| Choose the movement that goes with the first sentence | **Edit personality** → **Movement with the first sentence** |
+
+Reachy does not listen while it is speaking, so talking over it does not interrupt it. It answers a
+few seconds after the other person stops, because the sound goes to OpenAI and the answer to the
+voice service first.
+
+### The session record
+
+Everything Reachy says, every answer it hears or is given, and every Stop is written to a file in
+the `sessions` folder inside `.reachy_wizard`, with the time. Press **Session** to see the file's
+name and to start a new one under a code, such as a participant number. Sound is not kept.
 
 <img src="docs/images/phone.png" alt="The app on a phone" width="280">
 
@@ -100,7 +147,14 @@ Several people can have the app open at once. Everyone sees the same sentences a
 - **Each of those pauses is a recording that the voice service may charge for.** Replaying a saved
   sentence is free.
 - Reachy's software opens the microphone together with the speaker, so a computer may show it as in
-  use. This app never reads the microphone and records nobody.
+  use. The app reads the microphone only during a conversation with **Listen through the
+  microphone** ticked. Then what it hears is sent to OpenAI to be turned into words, and the words
+  are kept in the session record. The sound itself is not kept by this app.
+- With **Let Reachy see through its camera** ticked, one picture from the camera is sent to OpenAI
+  with each thing that is said in a conversation. The app keeps no pictures, and the session record
+  only notes that one was sent. It is off until somebody ticks it.
+- **The session record holds what people said.** It stays on the machine running the app, readable
+  only by that account. Treat it as your study's rules treat participant data.
 
 ## How it works
 
